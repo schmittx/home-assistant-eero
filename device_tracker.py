@@ -1,7 +1,5 @@
 """Support for Eero device tracker entities."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,10 +18,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import EeroEntity, EeroEntityDescription
+from . import EeroDataUpdateCoordinator
+from .api.client import EeroClient
 from .const import (
     CONF_CONSIDER_HOME,
     CONF_MISCELLANEOUS,
@@ -33,20 +31,22 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
-from .util import client_allowed
+from .entity import EeroEntity, EeroEntityDescription
+from .util import client_allowed, premium_confirmed
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroDeviceTrackerEntityDescription(EeroEntityDescription):
     """Class to describe an Eero device tracker entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.DIAGNOSTIC
-    source_type: str[SourceType] = SourceType.ROUTER
+    entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
+    source_type: SourceType = SourceType.ROUTER
 
 
 DEVICE_TRACKER_DESCRIPTIONS: list[EeroDeviceTrackerEntityDescription] = [
     EeroDeviceTrackerEntityDescription(
         key="device_tracker",
+        name="Device Tracker",
     ),
 ]
 
@@ -61,41 +61,51 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroDeviceTrackerEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in DEVICE_TRACKER_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
             for profile in network.profiles:
                 if profile.id in entry[CONF_RESOURCES][network.id][CONF_PROFILES]:
-                    for description in SUPPORTED_KEYS.values():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        entities.append(
-                            EeroDeviceTrackerEntity(
-                                coordinator,
-                                network.id,
-                                profile.id,
-                                description,
-                                entry[CONF_MISCELLANEOUS][network.id],
-                            )
+                    entities.extend(
+                        EeroDeviceTrackerEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=profile.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
                         )
+                        for description in DEVICE_TRACKER_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(profile, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
             for client in network.clients:
                 if client_allowed(client, entry[CONF_RESOURCES][network.id]):
-                    for description in SUPPORTED_KEYS.values():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        entities.append(
-                            EeroDeviceTrackerEntity(
-                                coordinator,
-                                network.id,
-                                client.id,
-                                description,
-                                entry[CONF_MISCELLANEOUS][network.id],
-                            )
+                    entities.extend(
+                        EeroDeviceTrackerEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=client.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
                         )
+                        for description in DEVICE_TRACKER_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(client, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
     async_add_entities(entities)
 
@@ -104,10 +114,12 @@ class EeroDeviceTrackerEntity(EeroEntity):
     """Representation of an Eero device tracker entity."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    entity_description: EeroDeviceTrackerEntityDescription
 
     def __init__(
         self,
-        coordinator: DataUpdateCoordinator,
+        coordinator: EeroDataUpdateCoordinator,
+        config_entry: ConfigEntry,
         network_id: str,
         resource_id: str,
         description: EeroDeviceTrackerEntityDescription,
@@ -116,6 +128,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
         """Initialize device."""
         super().__init__(
             coordinator,
+            config_entry,
             network_id,
             resource_id,
             description,
@@ -127,20 +140,9 @@ class EeroDeviceTrackerEntity(EeroEntity):
         self.last_seen: datetime | None = None
 
     @property
-    def name(self) -> str | None:
-        """Return the name of the entity."""
-        if self.resource.is_client and self.suffix_connection_type:
-            name = self.resource.name_connection_type
-        else:
-            name = self.resource.name
-        if self.prefix_network_name:
-            return f"{self.network.name} {name}"
-        return name
-
-    @property
     def is_connected(self) -> bool | None:
         """Return true if the device is connected to the network."""
-        if self.consider_home:
+        if self.consider_home and isinstance(self.resource, EeroClient):
             if not self.resource.connected:
                 return bool(
                     self.last_seen
@@ -148,7 +150,9 @@ class EeroDeviceTrackerEntity(EeroEntity):
                 )
             self.last_seen = dt_util.utcnow()
             return True
-        return self.resource.connected
+        return (
+            self.resource.connected if isinstance(self.resource, EeroClient) else None
+        )
 
     @property
     def source_type(self) -> SourceType | str:
@@ -158,21 +162,21 @@ class EeroDeviceTrackerEntity(EeroEntity):
     @property
     def ip_address(self) -> str | None:
         """Return the primary ip address of the device."""
-        if self.resource.is_client:
+        if isinstance(self.resource, EeroClient):
             return self.resource.ip
         return None
 
     @property
     def mac_address(self) -> str | None:
         """Return the mac address of the device."""
-        if self.resource.is_client:
+        if isinstance(self.resource, EeroClient):
             return self.resource.mac
         return None
 
     @property
     def hostname(self) -> str | None:
         """Return hostname of the device."""
-        if self.resource.is_client:
+        if isinstance(self.resource, EeroClient):
             return self.resource.hostname
         return None
 
@@ -204,7 +208,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
         is lowercase snake_case.
         """
         attrs = {}
-        if self.is_connected and self.resource.is_client:
+        if self.network and self.is_connected and isinstance(self.resource, EeroClient):
             attrs["connected_to"] = self.resource.source_location
             attrs["connection_type"] = self.resource.connection_type
             if manufacturer := self.resource.manufacturer:

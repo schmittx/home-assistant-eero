@@ -1,7 +1,5 @@
 """Support for Eero light entities."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import EeroEntity, EeroEntityDescription
+from .api.eero import EeroDevice
 from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,
@@ -25,25 +23,18 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
+from .entity import EeroEntity, EeroEntityDescription
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroLightEntityDescription(EeroEntityDescription, LightEntityDescription):
     """Class to describe an Eero light entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.CONFIG
-    color_mode: str[ColorMode] = ColorMode.BRIGHTNESS
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+    color_mode: ColorMode = ColorMode.BRIGHTNESS
     supported_color_modes: set[ColorMode] = field(
         default_factory=lambda: {ColorMode.BRIGHTNESS}
     )
-
-
-LIGHT_DESCRIPTIONS: list[EeroLightEntityDescription] = [
-    EeroLightEntityDescription(
-        key="status_light_enabled",
-        name="Status Light",
-    ),
-]
 
 
 async def async_setup_entry(
@@ -56,27 +47,23 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroLightEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in LIGHT_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
-            for eero in network.eeros:
-                if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        if hasattr(eero, key):
-                            entities.append(
-                                EeroLightEntity(
-                                    coordinator,
-                                    network.id,
-                                    eero.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+            entities.extend(
+                EeroLightEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=eero.id,
+                    description=EeroLightEntityDescription(
+                        key="status_light_enabled",
+                        name="Status Light",
+                    ),
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                )
+                for eero in network.eeros
+                if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]
+            )
 
     async_add_entities(entities)
 
@@ -84,15 +71,23 @@ async def async_setup_entry(
 class EeroLightEntity(EeroEntity, LightEntity):
     """Representation of an Eero light entity."""
 
+    entity_description: EeroLightEntityDescription
+
     @property
     def is_on(self) -> bool:
         """Return True if entity is on."""
         return bool(getattr(self.resource, self.entity_description.key))
 
     @property
-    def brightness(self) -> int:
+    def brightness(self) -> int | None:
         """Return the brightness of this light between 0..255."""
-        return int(self.resource.status_light_brightness * 255 / 100)
+        if isinstance(self.resource, EeroDevice):
+            return (
+                int(self.resource.status_light_brightness * 255 / 100)
+                if self.resource.status_light_brightness
+                else None
+            )
+        return None
 
     @property
     def color_mode(self) -> str:
@@ -100,17 +95,18 @@ class EeroLightEntity(EeroEntity, LightEntity):
         return self.entity_description.color_mode
 
     @property
-    def supported_color_modes(self) -> set[str]:
+    def supported_color_modes(self) -> set[ColorMode] | None:
         """Flag supported color modes."""
         return self.entity_description.supported_color_modes
 
     def turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
-        if ATTR_BRIGHTNESS in kwargs:
-            brightness = int(kwargs[ATTR_BRIGHTNESS] * 100 / 255)
-            self.resource.set_status_light_brightness(value=brightness)
-        else:
-            self.resource.set_status_light_on()
+        if isinstance(self.resource, EeroDevice):
+            if ATTR_BRIGHTNESS in kwargs:
+                brightness = int(kwargs[ATTR_BRIGHTNESS] * 100 / 255)
+                self.resource.set_status_light_brightness(value=brightness)
+            else:
+                self.resource.set_status_light_on()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
@@ -120,7 +116,8 @@ class EeroLightEntity(EeroEntity, LightEntity):
 
     def turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
-        self.resource.set_status_light_off()
+        if isinstance(self.resource, EeroDevice):
+            self.resource.set_status_light_off()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""

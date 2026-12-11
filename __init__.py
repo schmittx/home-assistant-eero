@@ -1,15 +1,10 @@
 """The Eero integration."""
 
-from __future__ import annotations
-
 from asyncio import timeout
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import timedelta
 import logging
-from typing import Any
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, CONF_SCAN_INTERVAL, Platform
@@ -19,17 +14,11 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
-from homeassistant.helpers.entity import EntityDescription
-from homeassistant.helpers.update_coordinator import (
-    CoordinatorEntity,
-    DataUpdateCoordinator,
-    UpdateFailed,
-)
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EeroAPI, EeroException, EeroUpdateConfig
+from .api.account import EeroAccount
 from .api.const import SUPPORTED_APPS
-from .api.network import EeroNetwork
-from .api.resource import EeroResource
 from .config_flow import EeroConfigFlow
 from .const import (
     ACTIVITIES_PREMIUM,
@@ -67,32 +56,32 @@ from .const import (
     DEFAULT_PREFIX_NETWORK_NAME,
     DEFAULT_SAVE_LOCATION,
     DEFAULT_SAVE_RESPONSES,
-    DEFAULT_SCAN_INTERVAL,
     DEFAULT_SHOW_EERO_LOGO,
     DEFAULT_SUFFIX_CONNECTION_TYPE,
-    DEFAULT_TIMEOUT,
     DEFAULT_WIRED_CLIENTS_FILTER,
     DEFAULT_WIRELESS_CLIENTS_FILTER,
     DOMAIN,
     MANUFACTURER,
-    MODEL_BACKUP_NETWORK,
     MODEL_CLIENT_WIRED,
     MODEL_CLIENT_WIRELESS,
     MODEL_NETWORK,
     MODEL_PROFILE,
     SERVICE_SET_BLOCKED_APPS,
+    ScanInterval,
+    Timeout,
 )
+from .util import generate_device_identifier
 
-SET_BLOCKED_APPS_SCHEMA = vol.Schema(
+SET_BLOCKED_APPS_SCHEMA = probatio.Schema(
     {
-        vol.Required(ATTR_BLOCKED_APPS): vol.All(
-            cv.ensure_list, [vol.In(SUPPORTED_APPS.keys())]
+        probatio.Required(ATTR_BLOCKED_APPS): probatio.All(
+            cv.ensure_list, [probatio.In(SUPPORTED_APPS.keys())]
         ),
-        vol.Optional(ATTR_TARGET_PROFILE, default=[]): vol.All(
-            cv.ensure_list, [vol.Any(cv.positive_int, cv.string)]
+        probatio.Optional(ATTR_TARGET_PROFILE, default=[]): probatio.All(
+            cv.ensure_list, [probatio.Any(cv.positive_int, cv.string)]
         ),
-        vol.Optional(ATTR_TARGET_NETWORK, default=[]): vol.All(
-            cv.ensure_list, [vol.Any(cv.positive_int, cv.string)]
+        probatio.Optional(ATTR_TARGET_NETWORK, default=[]): probatio.All(
+            cv.ensure_list, [probatio.Any(cv.positive_int, cv.string)]
         ),
     }
 )
@@ -254,9 +243,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         CONF_SAVE_RESPONSES, data.get(CONF_SAVE_RESPONSES, DEFAULT_SAVE_RESPONSES)
     )
     conf_scan_interval = options.get(
-        CONF_SCAN_INTERVAL, data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        CONF_SCAN_INTERVAL, data.get(CONF_SCAN_INTERVAL, ScanInterval.DEFAULT)
     )
-    conf_timeout = options.get(CONF_TIMEOUT, data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT))
+    conf_timeout = options.get(CONF_TIMEOUT, data.get(CONF_TIMEOUT, Timeout.DEFAULT))
 
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
@@ -271,17 +260,18 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         )
         for network_id, resources in conf_resources.items():
             conf_identifiers = [
-                (DOMAIN, resource_id)
+                generate_device_identifier(resource_id)
                 for resource_id in [network_id]
                 + resources[CONF_BACKUP_NETWORKS]
                 + resources[CONF_EEROS]
                 + resources[CONF_PROFILES]
             ]
             conf_wired_client_identifiers = [
-                (DOMAIN, resource_id) for resource_id in resources[CONF_WIRED_CLIENTS]
+                generate_device_identifier(resource_id)
+                for resource_id in resources[CONF_WIRED_CLIENTS]
             ]
             conf_wireless_client_identifiers = [
-                (DOMAIN, resource_id)
+                generate_device_identifier(resource_id)
                 for resource_id in resources[CONF_WIRELESS_CLIENTS]
             ]
 
@@ -420,7 +410,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
             get_release_notes=True,
         )
 
-    async def async_update_data():
+    async def async_update_data() -> EeroAccount:
         """Fetch data from API endpoint.
 
         This is the place to pre-process the data to lookup tables
@@ -521,7 +511,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         if network.id in conf_networks:
             device_registry.async_get_or_create(
                 config_entry_id=config_entry.entry_id,
-                identifiers={(DOMAIN, network.id)},
+                identifiers={generate_device_identifier(network.id)},
                 manufacturer=MANUFACTURER,
                 name=network.name,
                 model=MODEL_NETWORK,
@@ -549,139 +539,11 @@ async def async_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) 
     await hass.config_entries.async_reload(config_entry.entry_id)
 
 
-class EeroEntity(CoordinatorEntity):
-    """Representation of an Eero entity."""
+class EeroDataUpdateCoordinator(DataUpdateCoordinator[EeroAccount]):
+    """Class to manage fetching data from single endpoint."""
 
-    def __init__(
-        self,
-        coordinator: DataUpdateCoordinator,
-        network_id: str,
-        resource_id: str,
-        description: EeroEntityDescription,
-        miscellaneous: dict[str, Any],
-    ) -> None:
-        """Initialize device."""
-        super().__init__(coordinator)
-        self.network_id = network_id
-        self.resource_id = resource_id
-        self.entity_description = description
-        self.prefix_network_name = miscellaneous[CONF_PREFIX_NETWORK_NAME]
-        self.suffix_connection_type = miscellaneous[CONF_SUFFIX_CONNECTION_TYPE]
-
-    @property
-    def network(self) -> EeroNetwork | None:
-        """Return the state attributes."""
-        for network in self.coordinator.data.networks:
-            if network.id == self.network_id:
-                return network
-        return None
-
-    @property
-    def resource(self) -> EeroResource | None:
-        """Return the state attributes."""
-        if self.resource_id:
-            for resource in self.network.resources:
-                if resource.id == self.resource_id:
-                    return resource
-        return self.network
-
-    @property
-    def unique_id(self) -> str:
-        """Return a unique ID."""
-        if self.resource.is_network:
-            return f"{self.network.id}-{self.entity_description.key}"
-        return f"{self.network.id}-{self.resource.id}-{self.entity_description.key}"
-
-    @property
-    def device_info(self) -> dr.DeviceInfo:
-        """Return device specific attributes.
-
-        Implemented by platform classes.
-        """
-        name = self.resource.name
-        if self.resource.is_network:
-            model = MODEL_NETWORK
-        elif self.resource.is_backup_network:
-            model = MODEL_BACKUP_NETWORK
-        elif self.resource.is_eero:
-            model = self.resource.model
-        elif self.resource.is_profile:
-            model = MODEL_PROFILE
-        elif self.resource.is_client:
-            model = (
-                MODEL_CLIENT_WIRELESS if self.resource.wireless else MODEL_CLIENT_WIRED
-            )
-            if self.suffix_connection_type:
-                name = self.resource.name_connection_type
-
-        entry_type, suggested_area, sw_version, hw_version, via_device = (
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        if any(
-            [
-                self.resource.is_backup_network,
-                self.resource.is_network,
-                self.resource.is_profile,
-            ]
-        ):
-            entry_type = dr.DeviceEntryType.SERVICE
-        if self.resource.is_eero:
-            suggested_area = self.resource.location
-            sw_version = self.resource.os_version
-            hw_version = self.resource.model_number
-        if any(
-            [
-                self.resource.is_backup_network,
-                self.resource.is_eero,
-                self.resource.is_profile,
-                self.resource.is_client,
-            ]
-        ):
-            via_device = (DOMAIN, self.network.id)
-
-        return dr.DeviceInfo(
-            entry_type=entry_type,
-            hw_version=hw_version,
-            identifiers={(DOMAIN, self.resource.id)},
-            manufacturer=MANUFACTURER,
-            model=model,
-            name=name,
-            suggested_area=suggested_area,
-            sw_version=sw_version,
-            via_device=via_device,
-        )
-
-    @property
-    def name(self) -> str:
-        """Return the name of the entity."""
-        if self.resource.is_client:
-            name = self.resource.name
-            if self.suffix_connection_type:
-                name = self.resource.name_connection_type
-            if self.prefix_network_name:
-                name = f"{self.network.name} {name}"
-            return f"{name} {self.entity_description.name}"
-        if (
-            self.resource.is_backup_network
-            or self.resource.is_eero
-            or self.resource.is_profile
-        ):
-            name = f"{self.resource.name} {self.entity_description.name}"
-            if self.prefix_network_name:
-                name = f"{self.network.name} {name}"
-            return name
-        return f"{self.resource.name} {self.entity_description.name}"
-
-
-@dataclass
-class EeroEntityDescription(EntityDescription):
-    """A class that describes Eero entities."""
-
-    extra_attrs: dict[str, Callable] | None = None
-    premium_type: bool = False
-    request_refresh: bool = True
-    translation_key: str | None = "all"
+    async def _async_update_data(self) -> EeroAccount:
+        """Fetch the latest data from the source."""
+        if self.update_method is None:
+            raise NotImplementedError("Update method not implemented")
+        return await self.update_method()

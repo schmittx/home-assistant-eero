@@ -1,7 +1,5 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from .const import URL_ACCOUNT
 
 
@@ -15,15 +13,25 @@ class EeroResource:
         self.data = data
 
     @property
+    def name(self) -> str | None:
+        """Name."""
+        raise NotImplementedError
+
+    @property
+    def name_connection_type(self) -> str | None:
+        """Name connection type."""
+        raise NotImplementedError
+
+    @property
     def id(self) -> str | None:
         """ID."""
-        if self.is_network:
+        if self.is_network and self.url:
             return self.url.replace("/2.2/networks/", "")
-        if self.is_eero:
+        if self.is_eero and self.url:
             return self.url.replace("/2.2/eeros/", "")
-        if self.is_profile:
+        if self.is_profile and self.url:
             return self.url.replace(f"{self.network.url}/profiles/", "")
-        if self.is_client:
+        if self.is_client and self.url:
             return self.url.replace(f"{self.network.url}/devices/", "")
         return None
 

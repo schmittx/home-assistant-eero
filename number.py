@@ -1,7 +1,5 @@
 """Support for Eero number entities."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberEntity, NumberEntityDescription
@@ -11,7 +9,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import EeroEntity, EeroEntityDescription
 from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,
@@ -20,13 +17,15 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
+from .entity import EeroEntity, EeroEntityDescription
+from .util import premium_confirmed
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroNumberEntityDescription(EeroEntityDescription, NumberEntityDescription):
     """Class to describe an Eero number entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.CONFIG
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
 NUMBER_DESCRIPTIONS: list[EeroNumberEntityDescription] = [
@@ -48,27 +47,29 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroNumberEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in NUMBER_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
             for eero in network.eeros:
                 if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        if hasattr(eero, key):
-                            entities.append(
-                                EeroNumberEntity(
-                                    coordinator,
-                                    network.id,
-                                    eero.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroNumberEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=eero.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in NUMBER_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(eero, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
     async_add_entities(entities)
 

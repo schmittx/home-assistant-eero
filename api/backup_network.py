@@ -1,8 +1,7 @@
 """Eero API."""
 
-from __future__ import annotations
+from http import HTTPMethod
 
-from .const import METHOD_PUT
 from .resource import EeroResource
 from .util import generate_qr_code
 
@@ -20,7 +19,7 @@ class EeroBackupNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url,
             json={
                 "enabled": value,

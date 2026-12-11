@@ -1,7 +1,5 @@
 """Support for Eero update entities."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import EeroEntity, EeroEntityDescription
+from .api.eero import EeroDevice
 from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,
@@ -26,23 +24,14 @@ from .const import (
     DOMAIN as EERO_DOMAIN,
     RELEASE_URL,
 )
+from .entity import EeroEntity, EeroEntityDescription
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroUpdateEntityDescription(EeroEntityDescription, UpdateEntityDescription):
     """Class to describe an Eero update entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.CONFIG
-
-
-UPDATE_DESCRIPTIONS: list[EeroUpdateEntityDescription] = [
-    EeroUpdateEntityDescription(
-        key="firmware",
-        name="Firmware",
-        device_class=UpdateDeviceClass.FIRMWARE,
-        request_refresh=False,
-    ),
-]
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
 async def async_setup_entry(
@@ -55,32 +44,33 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroUpdateEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in UPDATE_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
-            for eero in network.eeros:
-                if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    for description in SUPPORTED_KEYS.values():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        entities.append(
-                            EeroUpdateEntity(
-                                coordinator,
-                                network.id,
-                                eero.id,
-                                description,
-                                entry[CONF_MISCELLANEOUS][network.id],
-                            )
-                        )
+            entities.extend(
+                EeroUpdateEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=eero.id,
+                    description=EeroUpdateEntityDescription(
+                        key="firmware",
+                        name="Firmware",
+                        device_class=UpdateDeviceClass.FIRMWARE,
+                        request_refresh=False,
+                    ),
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                )
+                for eero in network.eeros
+                if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]
+            )
 
     async_add_entities(entities)
 
 
 class EeroUpdateEntity(UpdateEntity, EeroEntity):
     """Representation of an Eero update entity."""
+
+    entity_description: EeroUpdateEntityDescription
 
     @property
     def auto_update(self) -> bool:
@@ -90,14 +80,20 @@ class EeroUpdateEntity(UpdateEntity, EeroEntity):
     @property
     def installed_version(self) -> str | None:
         """Version installed and in use."""
-        if os_version := self.resource.current_firmware.os_version:
-            return os_version
-        return self.resource.os_version
+        if isinstance(self.resource, EeroDevice):
+            if os_version := self.resource.current_firmware.os_version:
+                return os_version
+            return self.resource.os_version
+        return None
 
     @property
     def latest_version(self) -> str | None:
         """Latest version available for install."""
-        return self.resource.target_firmware.os_version
+        return (
+            self.resource.target_firmware.os_version
+            if isinstance(self.resource, EeroDevice)
+            else None
+        )
 
     @property
     def release_summary(self) -> str | None:
@@ -106,9 +102,9 @@ class EeroUpdateEntity(UpdateEntity, EeroEntity):
         This is not suitable for long changelogs, but merely suitable
         for a short excerpt update description of max 255 characters.
         """
-        features = self.resource.target_firmware.features
-        if features:
-            return str("- " + "\n- ".join(features))
+        if isinstance(self.resource, EeroDevice):
+            if features := self.resource.target_firmware.features:
+                return str("- " + "\n- ".join(features))
         return None
 
     def release_notes(self) -> str | None:
@@ -127,7 +123,10 @@ class EeroUpdateEntity(UpdateEntity, EeroEntity):
     @property
     def supported_features(self) -> int:
         """Flag supported features."""
-        if self.resource.target_firmware.features:
+        if (
+            isinstance(self.resource, EeroDevice)
+            and self.resource.target_firmware.features
+        ):
             return UpdateEntityFeature.INSTALL | UpdateEntityFeature.RELEASE_NOTES
         return UpdateEntityFeature.INSTALL
 
@@ -138,7 +137,14 @@ class EeroUpdateEntity(UpdateEntity, EeroEntity):
         This helps to differentiate between the device or entity name
         versus the title of the software installed.
         """
-        return self.resource.target_firmware.title
+
+        # The API returns e.g. "eeroOS 7.16.1" but HA appends latest_version
+        # alongside the title, causing duplication. Strip the version suffix.
+        if isinstance(self.resource, EeroDevice):
+            if title := self.resource.target_firmware.title:
+                return title.rsplit(" ", 1)[0] if " " in title else title
+            return None
+        return None
 
     def install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Install an update.
@@ -149,4 +155,5 @@ class EeroUpdateEntity(UpdateEntity, EeroEntity):
         The backup parameter indicates a backup should be taken before
         installing the update.
         """
-        self.network.update()
+        if self.network:
+            self.network.update()

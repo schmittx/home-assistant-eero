@@ -1,11 +1,9 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from datetime import datetime
+from http import HTTPMethod
 
 from .client import EeroClient
-from .const import METHOD_POST, METHOD_PUT
 from .resource import EeroResource
 
 
@@ -34,7 +32,7 @@ class EeroProfile(EeroResource):
             if profiles:
                 value = True
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=f"{self.network.url_dns_policies}/adblock",
             json={
                 "enable": value,
@@ -97,7 +95,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_gaming_content": value,
@@ -118,7 +116,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_illegal_content": value,
@@ -139,7 +137,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_messaging_content": value,
@@ -160,7 +158,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_pornographic_content": value,
@@ -181,7 +179,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_shopping_content": value,
@@ -202,7 +200,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_social_content": value,
@@ -223,7 +221,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_streaming_content": value,
@@ -244,7 +242,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "block_violent_content": value,
@@ -266,7 +264,7 @@ class EeroProfile(EeroResource):
         if not isinstance(blocked_applications, list):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"{self.url_dns_policies}/applications/blocked",
             json={
                 "applications": blocked_applications,
@@ -322,7 +320,9 @@ class EeroProfile(EeroResource):
     @property
     def connected_clients_names(self) -> list[str]:
         """Connected clients names."""
-        return [client.name for client in self.clients if client.connected]
+        return [
+            client.name for client in self.clients if client.connected and client.name
+        ]
 
     @property
     def data_usage_day(self) -> tuple[int | None, int | None]:
@@ -439,7 +439,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url,
             json={
                 "paused": value,
@@ -460,7 +460,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "safe_search_enabled": value,
@@ -491,7 +491,7 @@ class EeroProfile(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=self.url_dns_policies,
             json={
                 "youtube_restricted": value,
@@ -499,7 +499,7 @@ class EeroProfile(EeroResource):
         )
 
     @property
-    def clients(self) -> list[EeroClient | None]:
+    def clients(self) -> list[EeroClient]:
         """Clients."""
         return [
             EeroClient(self.api, self, client)

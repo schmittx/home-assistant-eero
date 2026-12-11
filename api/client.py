@@ -1,11 +1,10 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from datetime import datetime
+from http import HTTPMethod
 import logging
 
-from .const import DEVICE_CATEGORY_TYPE_MAP, METHOD_PUT
+from .const import DEVICE_CATEGORY_TYPE_MAP, DeviceType
 from .resource import EeroResource
 
 _LOGGER = logging.getLogger(__name__)
@@ -158,10 +157,12 @@ class EeroClient(EeroResource):
     @property
     def device_category(self) -> str | None:
         """Device category."""
-        return DEVICE_CATEGORY_TYPE_MAP.get(self.device_type)
+        return (
+            DEVICE_CATEGORY_TYPE_MAP.get(self.device_type) if self.device_type else None
+        )
 
     @property
-    def device_type(self) -> str | None:
+    def device_type(self) -> DeviceType | None:
         """Device type."""
         return self.data.get("device_type")
 
@@ -282,7 +283,7 @@ class EeroClient(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.3/networks/{self.network.id}/devices/{self.mac}",
             json={"paused": value},
         )
@@ -297,7 +298,7 @@ class EeroClient(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.3/networks/{self.network.id}/devices/{self.mac}",
             json={"secondary_wan_deny_access": bool(not value)},
         )

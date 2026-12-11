@@ -4,7 +4,7 @@ from datetime import timedelta
 import logging
 from typing import Any
 
-import voluptuous as vol
+import probatio
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME, CONF_SCAN_INTERVAL, UnitOfTime
@@ -52,26 +52,17 @@ from .const import (
     CONF_WIRELESS_CLIENTS,
     CONF_WIRELESS_CLIENTS_FILTER,
     DATA_API,
-    DEFAULT_CONSIDER_HOME,
     DEFAULT_PREFIX_NETWORK_NAME,
     DEFAULT_SAVE_RESPONSES,
-    DEFAULT_SCAN_INTERVAL,
     DEFAULT_SHOW_EERO_LOGO,
     DEFAULT_SUFFIX_CONNECTION_TYPE,
-    DEFAULT_TIMEOUT,
     DEFAULT_WIRED_CLIENTS_FILTER,
     DEFAULT_WIRELESS_CLIENTS_FILTER,
     DOMAIN,
-    MAX_CONSIDER_HOME,
-    MAX_SCAN_INTERVAL,
-    MAX_TIMEOUT,
-    MIN_CONSIDER_HOME,
-    MIN_SCAN_INTERVAL,
-    MIN_TIMEOUT,
-    STEP_CONSIDER_HOME,
-    STEP_SCAN_INTERVAL,
-    STEP_TIMEOUT,
     VALUES_CLIENTS_FILTER,
+    ConsiderHome,
+    ScanInterval,
+    Timeout,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,7 +77,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize."""
-        self.api = None
+        self.api = EeroAPI()
         self.index = 0
         self.response = None
         self.user_input = {}
@@ -101,7 +92,6 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input:
-            self.api = EeroAPI()
             try:
                 self.response = await self.hass.async_add_executor_job(
                     self.api.login,
@@ -113,18 +103,19 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 errors["base"] = "invalid_login"
             else:
-                self.user_input[CONF_LOGIN] = user_input[CONF_LOGIN]
-                self.user_input[CONF_USER_TOKEN] = self.response["user_token"]
-                return await self.async_step_verify()
+                if self.response:
+                    self.user_input[CONF_LOGIN] = user_input[CONF_LOGIN]
+                    self.user_input[CONF_USER_TOKEN] = self.response.get("user_token")
+                    return await self.async_step_verify()
 
         user_input = {}
         conf_login = user_input[CONF_LOGIN] if user_input else None
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_LOGIN, default=conf_login): TextSelector(
+                    probatio.Required(CONF_LOGIN, default=conf_login): TextSelector(
                         TextSelectorConfig(
                             type=TextSelectorType.TEXT,
                         )
@@ -150,20 +141,26 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 errors["base"] = "invalid_code"
             else:
-                await self.async_set_unique_id(self.response["log_id"].lower())
-                self._abort_if_unique_id_configured()
-                self.user_input[CONF_NAME] = self.response["name"]
-                self.response = await self.hass.async_add_executor_job(self.api.update)
-                return await self.async_step_networks()
+                if self.response:
+                    unique_id = self.response.get("log_id")
+                    await self.async_set_unique_id(
+                        unique_id.lower() if unique_id else None
+                    )
+                    self._abort_if_unique_id_configured()
+                    self.user_input[CONF_NAME] = self.response.get("name")
+                    self.response = await self.hass.async_add_executor_job(
+                        self.api.update
+                    )
+                    return await self.async_step_networks()
 
         user_input = {}
         conf_code = user_input[CONF_CODE] if user_input else None
 
         return self.async_show_form(
             step_id="verify",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_CODE, default=conf_code): TextSelector(
+                    probatio.Required(CONF_CODE, default=conf_code): TextSelector(
                         TextSelectorConfig(
                             type=TextSelectorType.NUMBER,
                         )
@@ -176,7 +173,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_networks(self, user_input=None):
         """Async step networks."""
-        if user_input is not None:
+        if user_input is not None and self.response:
             self.user_input[CONF_NETWORKS] = [
                 network.id
                 for network in self.response.networks
@@ -184,13 +181,19 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ]
             return await self.async_step_resources()
 
-        network_names = [network.name_unique for network in self.response.networks]
+        network_names = [
+            network.name_unique
+            for network in self.response.networks
+            if network.name_unique
+        ]
 
         return self.async_show_form(
             step_id="networks",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Optional(CONF_NETWORKS, default=network_names): SelectSelector(
+                    probatio.Optional(
+                        CONF_NETWORKS, default=network_names
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=network_names,
                             multiple=True,
@@ -253,16 +256,22 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         target_network = self.user_input[CONF_NETWORKS][self.index]
         for network in self.response.networks:
             if network.id == target_network:
-                eero_names = [eero.name for eero in network.eeros]
-                profile_names = [profile.name for profile in network.profiles]
+                eero_names = [eero.name for eero in network.eeros if eero.name]
+                profile_names = [
+                    profile.name for profile in network.profiles if profile.name
+                ]
                 wired_client_names = [
-                    client.name_mac for client in network.clients if not client.wireless
+                    client.name_mac
+                    for client in network.clients
+                    if not client.wireless and client.name_mac
                 ]
                 wireless_client_names = [
-                    client.name_mac for client in network.clients if client.wireless
+                    client.name_mac
+                    for client in network.clients
+                    if client.wireless and client.name_mac
                 ]
                 schema = {
-                    vol.Optional(CONF_EEROS, default=eero_names): SelectSelector(
+                    probatio.Optional(CONF_EEROS, default=eero_names): SelectSelector(
                         SelectSelectorConfig(
                             options=eero_names,
                             multiple=True,
@@ -270,7 +279,9 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             sort=True,
                         )
                     ),
-                    vol.Optional(CONF_PROFILES, default=profile_names): SelectSelector(
+                    probatio.Optional(
+                        CONF_PROFILES, default=profile_names
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=profile_names,
                             multiple=True,
@@ -278,7 +289,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             sort=True,
                         )
                     ),
-                    vol.Optional(CONF_WIRED_CLIENTS, default=[]): SelectSelector(
+                    probatio.Optional(CONF_WIRED_CLIENTS, default=[]): SelectSelector(
                         SelectSelectorConfig(
                             options=wired_client_names,
                             multiple=True,
@@ -286,7 +297,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             sort=True,
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRED_CLIENTS_FILTER, default=DEFAULT_WIRED_CLIENTS_FILTER
                     ): SelectSelector(
                         SelectSelectorConfig(
@@ -294,7 +305,9 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             translation_key="all",
                         )
                     ),
-                    vol.Optional(CONF_WIRELESS_CLIENTS, default=[]): SelectSelector(
+                    probatio.Optional(
+                        CONF_WIRELESS_CLIENTS, default=[]
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=wireless_client_names,
                             multiple=True,
@@ -302,7 +315,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             sort=True,
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRELESS_CLIENTS_FILTER,
                         default=DEFAULT_WIRELESS_CLIENTS_FILTER,
                     ): SelectSelector(
@@ -316,9 +329,12 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     backup_network_names = [
                         backup_network.name
                         for backup_network in network.backup_networks
+                        if backup_network.name
                     ]
                     schema[
-                        vol.Optional(CONF_BACKUP_NETWORKS, default=backup_network_names)
+                        probatio.Optional(
+                            CONF_BACKUP_NETWORKS, default=backup_network_names
+                        )
                     ] = SelectSelector(
                         SelectSelectorConfig(
                             options=backup_network_names,
@@ -330,7 +346,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 return self.async_show_form(
                     step_id="resources",
-                    data_schema=vol.Schema(schema),
+                    data_schema=probatio.Schema(schema),
                     description_placeholders={"network": network.name_unique},
                 )
         return None
@@ -369,7 +385,9 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     data_usage_options = ACTIVITIES_DATA_USAGE_PREMIUM
 
                 data_schema = {
-                    vol.Optional(CONF_ACTIVITY_NETWORK, default=[]): SelectSelector(
+                    probatio.Optional(
+                        CONF_ACTIVITY_NETWORK, default=[]
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=activity_options,
                             multiple=True,
@@ -380,7 +398,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
 
                 if self.user_input[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    data_schema[vol.Optional(CONF_ACTIVITY_EEROS, default=[])] = (
+                    data_schema[probatio.Optional(CONF_ACTIVITY_EEROS, default=[])] = (
                         SelectSelector(
                             SelectSelectorConfig(
                                 options=data_usage_options,
@@ -392,14 +410,14 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
 
                 if self.user_input[CONF_RESOURCES][network.id][CONF_PROFILES]:
-                    data_schema[vol.Optional(CONF_ACTIVITY_PROFILES, default=[])] = (
-                        SelectSelector(
-                            SelectSelectorConfig(
-                                options=activity_options,
-                                multiple=True,
-                                mode=SelectSelectorMode.DROPDOWN,
-                                translation_key="all",
-                            )
+                    data_schema[
+                        probatio.Optional(CONF_ACTIVITY_PROFILES, default=[])
+                    ] = SelectSelector(
+                        SelectSelectorConfig(
+                            options=activity_options,
+                            multiple=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                            translation_key="all",
                         )
                     )
 
@@ -411,20 +429,20 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         ],
                     ]
                 ):
-                    data_schema[vol.Optional(CONF_ACTIVITY_CLIENTS, default=[])] = (
-                        SelectSelector(
-                            SelectSelectorConfig(
-                                options=activity_options,
-                                multiple=True,
-                                mode=SelectSelectorMode.DROPDOWN,
-                                translation_key="all",
-                            )
+                    data_schema[
+                        probatio.Optional(CONF_ACTIVITY_CLIENTS, default=[])
+                    ] = SelectSelector(
+                        SelectSelectorConfig(
+                            options=activity_options,
+                            multiple=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                            translation_key="all",
                         )
                     )
 
                 return self.async_show_form(
                     step_id="activity",
-                    data_schema=vol.Schema(data_schema),
+                    data_schema=probatio.Schema(data_schema),
                     description_placeholders={"network": network.name_unique},
                 )
         return None
@@ -460,27 +478,27 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if network.id == target_network:
                 return self.async_show_form(
                     step_id="miscellaneous",
-                    data_schema=vol.Schema(
+                    data_schema=probatio.Schema(
                         {
-                            vol.Optional(
-                                CONF_CONSIDER_HOME, default=DEFAULT_CONSIDER_HOME
+                            probatio.Optional(
+                                CONF_CONSIDER_HOME, default=ConsiderHome.DEFAULT
                             ): NumberSelector(
                                 NumberSelectorConfig(
-                                    min=MIN_CONSIDER_HOME,
-                                    max=MAX_CONSIDER_HOME,
-                                    step=STEP_CONSIDER_HOME,
+                                    min=ConsiderHome.MIN,
+                                    max=ConsiderHome.MAX,
+                                    step=ConsiderHome.STEP,
                                     unit_of_measurement=UnitOfTime.MINUTES,
                                 )
                             ),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_PREFIX_NETWORK_NAME,
                                 default=DEFAULT_PREFIX_NETWORK_NAME,
                             ): BooleanSelector(),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_SUFFIX_CONNECTION_TYPE,
                                 default=DEFAULT_SUFFIX_CONNECTION_TYPE,
                             ): BooleanSelector(),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_SHOW_EERO_LOGO, default=DEFAULT_SHOW_EERO_LOGO
                             ): BooleanSelector(),
                         }
@@ -513,26 +531,28 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="advanced",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_SAVE_RESPONSES, default=DEFAULT_SAVE_RESPONSES
                     ): BooleanSelector(),
-                    vol.Optional(
-                        CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
+                    probatio.Optional(
+                        CONF_SCAN_INTERVAL, default=ScanInterval.DEFAULT
                     ): NumberSelector(
                         NumberSelectorConfig(
-                            min=MIN_SCAN_INTERVAL,
-                            max=MAX_SCAN_INTERVAL,
-                            step=STEP_SCAN_INTERVAL,
+                            min=ScanInterval.MIN,
+                            max=ScanInterval.MAX,
+                            step=ScanInterval.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
                         )
                     ),
-                    vol.Optional(CONF_TIMEOUT, default=DEFAULT_TIMEOUT): NumberSelector(
+                    probatio.Optional(
+                        CONF_TIMEOUT, default=Timeout.DEFAULT
+                    ): NumberSelector(
                         NumberSelectorConfig(
-                            min=MIN_TIMEOUT,
-                            max=MAX_TIMEOUT,
-                            step=STEP_TIMEOUT,
+                            min=Timeout.MIN,
+                            max=Timeout.MAX,
+                            step=Timeout.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
                         )
                     ),
@@ -593,9 +613,11 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="networks",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Optional(CONF_NETWORKS, default=conf_networks): SelectSelector(
+                    probatio.Optional(
+                        CONF_NETWORKS, default=conf_networks
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=network_names,
                             multiple=True,
@@ -703,7 +725,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
                 schema = {
-                    vol.Optional(CONF_EEROS, default=conf_eeros): SelectSelector(
+                    probatio.Optional(CONF_EEROS, default=conf_eeros): SelectSelector(
                         SelectSelectorConfig(
                             options=eero_names,
                             multiple=True,
@@ -711,7 +733,9 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             sort=True,
                         )
                     ),
-                    vol.Optional(CONF_PROFILES, default=conf_profiles): SelectSelector(
+                    probatio.Optional(
+                        CONF_PROFILES, default=conf_profiles
+                    ): SelectSelector(
                         SelectSelectorConfig(
                             options=profile_names,
                             multiple=True,
@@ -719,7 +743,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             sort=True,
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRED_CLIENTS, default=conf_wired_clients
                     ): SelectSelector(
                         SelectSelectorConfig(
@@ -729,7 +753,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             sort=True,
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRED_CLIENTS_FILTER, default=conf_wired_clients_filter
                     ): SelectSelector(
                         SelectSelectorConfig(
@@ -737,7 +761,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             translation_key="all",
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRELESS_CLIENTS, default=conf_wireless_clients
                     ): SelectSelector(
                         SelectSelectorConfig(
@@ -747,7 +771,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             sort=True,
                         )
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_WIRELESS_CLIENTS_FILTER,
                         default=conf_wireless_clients_filter,
                     ): SelectSelector(
@@ -769,7 +793,9 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                         for backup_network in network.backup_networks
                     ]
                     schema[
-                        vol.Optional(CONF_BACKUP_NETWORKS, default=conf_backup_networks)
+                        probatio.Optional(
+                            CONF_BACKUP_NETWORKS, default=conf_backup_networks
+                        )
                     ] = SelectSelector(
                         SelectSelectorConfig(
                             options=backup_network_names,
@@ -781,7 +807,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
                 return self.async_show_form(
                     step_id="resources",
-                    data_schema=vol.Schema(schema),
+                    data_schema=probatio.Schema(schema),
                     description_placeholders={"network": network.name_unique},
                 )
         return None
@@ -829,7 +855,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 conf_activity_client = conf_activity.get(CONF_ACTIVITY_CLIENTS, [])
 
                 data_schema = {
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_ACTIVITY_NETWORK, default=conf_activity_network
                     ): SelectSelector(
                         SelectSelectorConfig(
@@ -843,7 +869,9 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
                 if self.user_input[CONF_RESOURCES][network.id][CONF_EEROS]:
                     data_schema[
-                        vol.Optional(CONF_ACTIVITY_EEROS, default=conf_activity_eero)
+                        probatio.Optional(
+                            CONF_ACTIVITY_EEROS, default=conf_activity_eero
+                        )
                     ] = SelectSelector(
                         SelectSelectorConfig(
                             options=data_usage_options,
@@ -855,7 +883,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
                 if self.user_input[CONF_RESOURCES][network.id][CONF_PROFILES]:
                     data_schema[
-                        vol.Optional(
+                        probatio.Optional(
                             CONF_ACTIVITY_PROFILES, default=conf_activity_profile
                         )
                     ] = SelectSelector(
@@ -876,7 +904,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                     ]
                 ):
                     data_schema[
-                        vol.Optional(
+                        probatio.Optional(
                             CONF_ACTIVITY_CLIENTS, default=conf_activity_client
                         )
                     ] = SelectSelector(
@@ -890,7 +918,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
                 return self.async_show_form(
                     step_id="activity",
-                    data_schema=vol.Schema(data_schema),
+                    data_schema=probatio.Schema(data_schema),
                     description_placeholders={"network": network.name_unique},
                 )
         return None
@@ -927,7 +955,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 ).get(network.id, {})
 
                 conf_consider_home = conf_miscellaneous.get(
-                    CONF_CONSIDER_HOME, DEFAULT_CONSIDER_HOME
+                    CONF_CONSIDER_HOME, ConsiderHome.DEFAULT
                 )
                 conf_prefix_network_name = conf_miscellaneous.get(
                     CONF_PREFIX_NETWORK_NAME, DEFAULT_PREFIX_NETWORK_NAME
@@ -941,27 +969,27 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
 
                 return self.async_show_form(
                     step_id="miscellaneous",
-                    data_schema=vol.Schema(
+                    data_schema=probatio.Schema(
                         {
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_CONSIDER_HOME, default=conf_consider_home
                             ): NumberSelector(
                                 NumberSelectorConfig(
-                                    min=MIN_CONSIDER_HOME,
-                                    max=MAX_CONSIDER_HOME,
-                                    step=STEP_CONSIDER_HOME,
+                                    min=ConsiderHome.MIN,
+                                    max=ConsiderHome.MAX,
+                                    step=ConsiderHome.STEP,
                                     unit_of_measurement=UnitOfTime.MINUTES,
                                 )
                             ),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_PREFIX_NETWORK_NAME,
                                 default=conf_prefix_network_name,
                             ): BooleanSelector(),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_SUFFIX_CONNECTION_TYPE,
                                 default=conf_suffix_connection_type,
                             ): BooleanSelector(),
-                            vol.Optional(
+                            probatio.Optional(
                                 CONF_SHOW_EERO_LOGO, default=conf_show_eero_logo
                             ): BooleanSelector(),
                         }
@@ -996,34 +1024,36 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
         )
         conf_scan_interval = self.options.get(
             CONF_SCAN_INTERVAL,
-            self.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+            self.data.get(CONF_SCAN_INTERVAL, ScanInterval.DEFAULT),
         )
         conf_timeout = self.options.get(
-            CONF_TIMEOUT, self.data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT)
+            CONF_TIMEOUT, self.data.get(CONF_TIMEOUT, Timeout.DEFAULT)
         )
 
         return self.async_show_form(
             step_id="advanced",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_SAVE_RESPONSES, default=conf_save_responses
                     ): BooleanSelector(),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_SCAN_INTERVAL, default=conf_scan_interval
                     ): NumberSelector(
                         NumberSelectorConfig(
-                            min=MIN_SCAN_INTERVAL,
-                            max=MAX_SCAN_INTERVAL,
-                            step=STEP_SCAN_INTERVAL,
+                            min=ScanInterval.MIN,
+                            max=ScanInterval.MAX,
+                            step=ScanInterval.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
                         )
                     ),
-                    vol.Optional(CONF_TIMEOUT, default=conf_timeout): NumberSelector(
+                    probatio.Optional(
+                        CONF_TIMEOUT, default=conf_timeout
+                    ): NumberSelector(
                         NumberSelectorConfig(
-                            min=MIN_TIMEOUT,
-                            max=MAX_TIMEOUT,
-                            step=STEP_TIMEOUT,
+                            min=Timeout.MIN,
+                            max=Timeout.MAX,
+                            step=Timeout.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
                         )
                     ),

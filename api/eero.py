@@ -1,16 +1,10 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from datetime import time
+from http import HTTPMethod
+from types import MethodType
 
-from .const import (
-    METHOD_POST,
-    METHOD_PUT,
-    STATE_AMBIENT,
-    STATE_DISABLED,
-    STATE_SCHEDULE,
-)
+from .const import State
 from .firmware import EeroFirmware
 from .resource import EeroResource
 
@@ -38,7 +32,11 @@ class EeroDevice(EeroResource):
         history = {
             firmware.os_version: firmware for firmware in self.network.firmware_history
         }
-        return history.get(self.os_version.split("-")[0], EeroFirmware())
+        return (
+            history.get(self.os_version.split("-")[0], EeroFirmware())
+            if self.os_version
+            else EeroFirmware()
+        )
 
     @property
     def data_usage_day(self) -> tuple[int | None, int | None]:
@@ -118,7 +116,7 @@ class EeroDevice(EeroResource):
 
     def reboot(self) -> None:
         """Reboot."""
-        self.api.call(method=METHOD_POST, url=self.url_reboot)
+        self.api.call(method=HTTPMethod.POST, url=self.url_reboot)
 
     @property
     def serial(self) -> str | None:
@@ -130,19 +128,19 @@ class EeroDevice(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_led,
             json={"led_on": value},
         )
 
-    def set_status_light_brightness(self, value: int) -> None:
+    def set_status_light_brightness(self, value: int) -> MethodType | None:
         """Set status light brightness."""
         if not isinstance(value, int):
             return None
         if not value:
             return self.set_status_light_off
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_led,
             json={"led_brightness": value},
         )
@@ -234,24 +232,24 @@ class EeroDeviceBeacon(EeroDevice):
     def nightlight_mode(self) -> str:
         """Nightlight mode."""
         if not self.nightlight_enabled:
-            return STATE_DISABLED
+            return State.DISABLED
         if not self.nightlight_schedule_enabled:
-            return STATE_AMBIENT
-        return STATE_SCHEDULE
+            return State.AMBIENT
+        return State.SCHEDULE
 
     @nightlight_mode.setter
     def nightlight_mode(self, value: str) -> None:
-        if value == STATE_DISABLED:
+        if value == State.DISABLED:
             self.set_nightlight_disabled()
-        if value == STATE_AMBIENT:
+        elif value == State.AMBIENT:
             self.set_nightlight_ambient()
-        if value == STATE_SCHEDULE:
+        elif value == State.SCHEDULE:
             self.set_nightlight_schedule()
 
     @property
     def nightlight_mode_options(self) -> list[str]:
         """Nightlight mode options."""
-        return [STATE_AMBIENT, STATE_DISABLED, STATE_SCHEDULE]
+        return [State.AMBIENT, State.DISABLED, State.SCHEDULE]
 
     @property
     def nightlight_schedule(self) -> tuple[str | None, str | None]:
@@ -267,64 +265,82 @@ class EeroDeviceBeacon(EeroDevice):
         return self.data.get("nightlight", {}).get("schedule", {}).get("enabled")
 
     @property
-    def nightlight_schedule_off(self) -> time:
+    def nightlight_schedule_off(self) -> time | None:
         """Nightlight schedule off."""
-        return time(
-            hour=int(self.nightlight_schedule_off_hour),
-            minute=int(self.nightlight_schedule_off_minute),
-        )
+        if self.nightlight_schedule_off_hour and self.nightlight_schedule_off_minute:
+            return time(
+                hour=int(self.nightlight_schedule_off_hour),
+                minute=int(self.nightlight_schedule_off_minute),
+            )
+        return None
 
     @nightlight_schedule_off.setter
     def nightlight_schedule_off(self, value: time) -> None:
-        if not isinstance(value, time):
-            return
-        self.set_nightlight_schedule(
-            time_on=self.nightlight_schedule[0],
-            time_off=f"{self._format_time(value.hour)}:{self._format_time(value.minute)}",
-        )
+        if isinstance(value, time) and self.nightlight_schedule[0]:
+            self.set_nightlight_schedule(
+                time_on=self.nightlight_schedule[0],
+                time_off=f"{self._format_time(value.hour)}:{self._format_time(value.minute)}",
+            )
 
     @property
-    def nightlight_schedule_off_hour(self) -> str:
+    def nightlight_schedule_off_hour(self) -> str | None:
         """Nightlight schedule off hour."""
-        return self.nightlight_schedule[1].split(":")[0]
-
-    @property
-    def nightlight_schedule_off_minute(self) -> str:
-        """Nightlight schedule off minute."""
-        return self.nightlight_schedule[1].split(":")[1]
-
-    @property
-    def nightlight_schedule_on(self) -> time:
-        """Nightlight schedule on."""
-        return time(
-            hour=int(self.nightlight_schedule_on_hour),
-            minute=int(self.nightlight_schedule_on_minute),
+        return (
+            self.nightlight_schedule[1].split(":")[0]
+            if self.nightlight_schedule[1]
+            else None
         )
+
+    @property
+    def nightlight_schedule_off_minute(self) -> str | None:
+        """Nightlight schedule off minute."""
+        return (
+            self.nightlight_schedule[1].split(":")[1]
+            if self.nightlight_schedule[1]
+            else None
+        )
+
+    @property
+    def nightlight_schedule_on(self) -> time | None:
+        """Nightlight schedule on."""
+        if self.nightlight_schedule_on_hour and self.nightlight_schedule_on_minute:
+            return time(
+                hour=int(self.nightlight_schedule_on_hour),
+                minute=int(self.nightlight_schedule_on_minute),
+            )
+        return None
 
     @nightlight_schedule_on.setter
     def nightlight_schedule_on(self, value: time) -> None:
-        if not isinstance(value, time):
-            return
-        self.set_nightlight_schedule(
-            time_on=f"{self._format_time(value.hour)}:{self._format_time(value.minute)}",
-            time_off=self.nightlight_schedule[1],
+        if isinstance(value, time) and self.nightlight_schedule[1]:
+            self.set_nightlight_schedule(
+                time_on=f"{self._format_time(value.hour)}:{self._format_time(value.minute)}",
+                time_off=self.nightlight_schedule[1],
+            )
+
+    @property
+    def nightlight_schedule_on_hour(self) -> str | None:
+        """Nightlight schedule on hour."""
+        return (
+            self.nightlight_schedule[0].split(":")[0]
+            if self.nightlight_schedule[0]
+            else None
         )
 
     @property
-    def nightlight_schedule_on_hour(self) -> str:
-        """Nightlight schedule on hour."""
-        return self.nightlight_schedule[0].split(":")[0]
-
-    @property
-    def nightlight_schedule_on_minute(self) -> str:
+    def nightlight_schedule_on_minute(self) -> str | None:
         """Nightlight schedule on minute."""
-        return self.nightlight_schedule[0].split(":")[1]
+        return (
+            self.nightlight_schedule[0].split(":")[1]
+            if self.nightlight_schedule[0]
+            else None
+        )
 
     def _set_nightlight(self, json: dict) -> None:
         if not isinstance(json, dict):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.2/eeros/{self.id}/nightlight/settings",
             json=json,
         )
@@ -364,17 +380,22 @@ class EeroDeviceBeacon(EeroDevice):
             },
         )
 
-    def set_nightlight_schedule(self, time_on: str, time_off: str) -> None:
+    def set_nightlight_schedule(
+        self, time_on: str | None = None, time_off: str | None = None
+    ) -> None:
         """Set nightlight schedule."""
-        if not isinstance(time_on, str) or not isinstance(time_off, str):
-            return
-        self._set_nightlight(
-            json={
-                "enabled": True,
-                "schedule": {
+        if time_on is None:
+            time_on = self.nightlight_schedule[0]
+        if time_off is None:
+            time_off = self.nightlight_schedule[1]
+        if isinstance(time_on, str) and isinstance(time_off, str):
+            self._set_nightlight(
+                json={
                     "enabled": True,
-                    "on": time_on,
-                    "off": time_off,
+                    "schedule": {
+                        "enabled": True,
+                        "on": time_on,
+                        "off": time_off,
+                    },
                 },
-            },
-        )
+            )

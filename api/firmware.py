@@ -1,19 +1,15 @@
 """Eero API."""
 
-from __future__ import annotations
-
 
 class EeroFirmware:
     """EeroFirmware."""
 
     def __init__(self, data: dict | None = None) -> None:
         """Initialize."""
-        self.data = data
-        if self.data is None:
-            self.data = {}
+        self.data = data if data is not None else {}
 
     @property
-    def features(self) -> list[str | None] | None:
+    def features(self) -> list[str] | None:
         """Features."""
         return self.data.get("features")
 

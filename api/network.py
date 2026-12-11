@@ -1,23 +1,11 @@
 """Eero API."""
 
-from __future__ import annotations
+from http import HTTPMethod
+from typing import Any
 
 from .backup_network import EeroBackupNetwork
 from .client import EeroClient
-from .const import (
-    DEVICE_CATEGORY_COMPUTERS_PERSONAL,
-    DEVICE_CATEGORY_ENTERTAINMENT,
-    DEVICE_CATEGORY_HOME,
-    DEVICE_CATEGORY_OTHER,
-    METHOD_DELETE,
-    METHOD_POST,
-    METHOD_PUT,
-    MODEL_BEACON,
-    PREFERRED_UPDATE_HOUR_MAP,
-    STATE_DISABLED,
-    STATE_NETWORK,
-    STATE_PROFILE,
-)
+from .const import MODEL_BEACON, PREFERRED_UPDATE_HOUR_MAP, DeviceCategory, State
 from .eero import EeroDevice, EeroDeviceBeacon
 from .firmware import EeroFirmware
 from .profile import EeroProfile
@@ -50,7 +38,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=f"{self.url_dns_policies}/adblock",
             json={
                 "enable": value,
@@ -77,10 +65,10 @@ class EeroNetwork(EeroResource):
     def ad_block_status(self) -> str:
         """Ad block status."""
         if self.ad_block:
-            return STATE_NETWORK
+            return State.NETWORK
         if self.ad_block_profiles:
-            return STATE_PROFILE
-        return STATE_DISABLED
+            return State.PROFILE
+        return State.DISABLED
 
     @property
     def adblock_day(self) -> int | None:
@@ -122,7 +110,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"{self.url}/backupinternet",
             json={
                 "backup_internet_enabled": value,
@@ -139,7 +127,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_settings,
             json={
                 "band_steering": value,
@@ -160,7 +148,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=f"{self.url_dns_policies}/network",
             json={
                 "block_malware": value,
@@ -168,7 +156,7 @@ class EeroNetwork(EeroResource):
         )
 
     @property
-    def blocked_day(self) -> dict[str, int | None]:
+    def blocked_day(self) -> dict[str, Any]:
         """Blocked day."""
         data = {
             "blocked": None,
@@ -187,7 +175,7 @@ class EeroNetwork(EeroResource):
         return data
 
     @property
-    def blocked_month(self) -> dict[str, int | None]:
+    def blocked_month(self) -> dict[str, Any]:
         """Blocked month."""
         data = {
             "blocked": None,
@@ -206,7 +194,7 @@ class EeroNetwork(EeroResource):
         return data
 
     @property
-    def blocked_week(self) -> dict[str, int | None]:
+    def blocked_week(self) -> dict[str, Any]:
         """Blocked week."""
         data = {
             "blocked": None,
@@ -237,7 +225,7 @@ class EeroNetwork(EeroResource):
     @property
     def connected_clients_count(self) -> int:
         """Connected clients count."""
-        return len([client for client in self.clients if client.connected])
+        return len([client for client in self.clients if client and client.connected])
 
     @property
     def connected_clients_count_computers_personal(self) -> int:
@@ -246,8 +234,9 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
-                and client.device_category == DEVICE_CATEGORY_COMPUTERS_PERSONAL
+                if client
+                and client.connected
+                and client.device_category == DeviceCategory.COMPUTERS_PERSONAL
             ]
         )
 
@@ -258,8 +247,9 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
-                and client.device_category == DEVICE_CATEGORY_ENTERTAINMENT
+                if client
+                and client.connected
+                and client.device_category == DeviceCategory.ENTERTAINMENT
             ]
         )
 
@@ -270,7 +260,9 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected and client.device_category == DEVICE_CATEGORY_HOME
+                if client
+                and client.connected
+                and client.device_category == DeviceCategory.HOME
             ]
         )
 
@@ -281,7 +273,9 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected and client.device_category == DEVICE_CATEGORY_OTHER
+                if client
+                and client.connected
+                and client.device_category == DeviceCategory.OTHER
             ]
         )
 
@@ -289,7 +283,11 @@ class EeroNetwork(EeroResource):
     def connected_guest_clients_count(self) -> int:
         """Connected guest clients count."""
         return len(
-            [client for client in self.clients if client.connected and client.is_guest]
+            [
+                client
+                for client in self.clients
+                if client and client.connected and client.is_guest
+            ]
         )
 
     @property
@@ -299,9 +297,10 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
+                if client
+                and client.connected
                 and client.is_guest
-                and client.device_category == DEVICE_CATEGORY_COMPUTERS_PERSONAL
+                and client.device_category == DeviceCategory.COMPUTERS_PERSONAL
             ]
         )
 
@@ -312,9 +311,10 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
+                if client
+                and client.connected
                 and client.is_guest
-                and client.device_category == DEVICE_CATEGORY_ENTERTAINMENT
+                and client.device_category == DeviceCategory.ENTERTAINMENT
             ]
         )
 
@@ -325,9 +325,10 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
+                if client
+                and client.connected
                 and client.is_guest
-                and client.device_category == DEVICE_CATEGORY_HOME
+                and client.device_category == DeviceCategory.HOME
             ]
         )
 
@@ -338,9 +339,10 @@ class EeroNetwork(EeroResource):
             [
                 client
                 for client in self.clients
-                if client.connected
+                if client
+                and client.connected
                 and client.is_guest
-                and client.device_category == DEVICE_CATEGORY_OTHER
+                and client.device_category == DeviceCategory.OTHER
             ]
         )
 
@@ -404,7 +406,7 @@ class EeroNetwork(EeroResource):
             return
         target = "enable" if value else "disable"
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.2/networks/{self.id}/ddns/{target}",
         )
 
@@ -423,7 +425,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.2/networks/{self.id}/dns",
             json={
                 "caching": value,
@@ -449,7 +451,7 @@ class EeroNetwork(EeroResource):
     def gateway_mac_address(self) -> str | None:
         """Gateway MAC address."""
         for eero in self.eeros:
-            if eero.is_gateway:
+            if eero and eero.is_gateway:
                 return eero.mac_address
         return None
 
@@ -457,7 +459,7 @@ class EeroNetwork(EeroResource):
     def gateway_name(self) -> str | None:
         """Gateway name."""
         for eero in self.eeros:
-            if eero.is_gateway:
+            if eero and eero.is_gateway:
                 return eero.name
         return None
 
@@ -471,7 +473,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"/2.2/networks/{self.id}/guestnetwork",
             json={
                 "enabled": value,
@@ -558,7 +560,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_settings,
             json={
                 "ipv6_upstream": value,
@@ -614,7 +616,7 @@ class EeroNetwork(EeroResource):
         url = f"{self.url}/temporary_flags/hide_5g"
         if value:
             self.api.call(
-                method=METHOD_PUT,
+                method=HTTPMethod.PUT,
                 url=url,
                 json={
                     "value": True,
@@ -622,7 +624,7 @@ class EeroNetwork(EeroResource):
             )
         else:
             self.api.call(
-                method=METHOD_DELETE,
+                method=HTTPMethod.DELETE,
                 url=url,
             )
 
@@ -646,7 +648,7 @@ class EeroNetwork(EeroResource):
         if value not in self.preferred_update_hour_options:
             return
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=f"/2.2/networks/{self.id}/updates/preferred_update_hour",
             json={
                 "preferred_update_hour": PREFERRED_UPDATE_HOUR_MAP[value],
@@ -691,7 +693,7 @@ class EeroNetwork(EeroResource):
 
     def reboot(self) -> None:
         """Reboot."""
-        self.api.call(method=METHOD_POST, url=self.url_reboot)
+        self.api.call(method=HTTPMethod.POST, url=self.url_reboot)
 
     @property
     def region(self) -> str | None:
@@ -706,13 +708,13 @@ class EeroNetwork(EeroResource):
     def run_internet_backup_test(self) -> None:
         """Run internet backup test."""
         self.api.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url=f"{self.url}/backup_access_points/connectivity_check",
         )
 
     def run_speed_test(self) -> None:
         """Run speed test."""
-        self.api.call(method=METHOD_POST, url=f"{self.url}/speedtest")
+        self.api.call(method=HTTPMethod.POST, url=f"{self.url}/speedtest")
 
     @property
     def speed_date(self) -> str | None:
@@ -745,7 +747,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_settings,
             json={
                 "sqm": value,
@@ -794,7 +796,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=f"{self.url_thread}/enable",
             json={
                 "enabled": value,
@@ -823,7 +825,7 @@ class EeroNetwork(EeroResource):
 
     def update(self) -> None:
         """Update."""
-        self.api.call(method=METHOD_POST, url=self.url_updates)
+        self.api.call(method=HTTPMethod.POST, url=self.url_updates)
 
     @property
     def upnp(self) -> bool | None:
@@ -835,7 +837,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_settings,
             json={
                 "upnp": value,
@@ -892,7 +894,7 @@ class EeroNetwork(EeroResource):
         if not isinstance(value, bool):
             return
         self.api.call(
-            method=METHOD_PUT,
+            method=HTTPMethod.PUT,
             url=self.url_settings,
             json={
                 "wpa3": value,
@@ -900,7 +902,7 @@ class EeroNetwork(EeroResource):
         )
 
     @property
-    def backup_networks(self) -> list[EeroBackupNetwork | None]:
+    def backup_networks(self) -> list[EeroBackupNetwork]:
         """Backup networks."""
         return [
             EeroBackupNetwork(self.api, self, backup_network)
@@ -910,7 +912,7 @@ class EeroNetwork(EeroResource):
         ]
 
     @property
-    def clients(self) -> list[EeroClient | None]:
+    def clients(self) -> list[EeroClient]:
         """Clients."""
         return [
             EeroClient(self.api, self, client)
@@ -918,7 +920,7 @@ class EeroNetwork(EeroResource):
         ]
 
     @property
-    def eeros(self) -> list[EeroDevice | EeroDeviceBeacon | None]:
+    def eeros(self) -> list[EeroDevice | EeroDeviceBeacon]:
         """Eeros."""
         eeros = []
         for eero in self.data.get("eeros", {}).get("data", []):
@@ -929,7 +931,7 @@ class EeroNetwork(EeroResource):
         return eeros
 
     @property
-    def profiles(self) -> list[EeroProfile | None]:
+    def profiles(self) -> list[EeroProfile]:
         """Profiles."""
         return [
             EeroProfile(self.api, self, profile)
@@ -940,12 +942,7 @@ class EeroNetwork(EeroResource):
     def resources(
         self,
     ) -> list[
-        EeroBackupNetwork
-        | EeroClient
-        | EeroDevice
-        | EeroDeviceBeacon
-        | EeroProfile
-        | None
+        EeroBackupNetwork | EeroClient | EeroDevice | EeroDeviceBeacon | EeroProfile
     ]:
         """Resources."""
         return self.backup_networks + self.eeros + self.profiles + self.clients

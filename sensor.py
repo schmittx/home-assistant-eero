@@ -1,7 +1,5 @@
 """Support for Eero sensor entities."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,17 +22,11 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from . import EeroEntity, EeroEntityDescription
-from .api.const import (
-    DEVICE_CATEGORY_COMPUTERS_PERSONAL,
-    DEVICE_CATEGORY_ENTERTAINMENT,
-    DEVICE_CATEGORY_HOME,
-    DEVICE_CATEGORY_OTHER,
-    STATE_DISABLED,
-    STATE_FAILURE,
-    STATE_NETWORK,
-    STATE_PROFILE,
-)
+from .api.backup_network import EeroBackupNetwork
+from .api.const import DeviceCategory, State
+from .api.eero import EeroDevice
+from .api.network import EeroNetwork
+from .api.profile import EeroProfile
 from .const import (
     CONF_ACTIVITY,
     CONF_ACTIVITY_CLIENTS,
@@ -50,14 +42,13 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
-from .util import client_allowed
-
-DEVICE_CATEGORIES = [
-    DEVICE_CATEGORY_COMPUTERS_PERSONAL,
-    DEVICE_CATEGORY_ENTERTAINMENT,
-    DEVICE_CATEGORY_HOME,
-    DEVICE_CATEGORY_OTHER,
-]
+from .entity import EeroEntity, EeroEntityDescription
+from .util import (
+    activity_confirmed,
+    client_allowed,
+    premium_confirmed,
+    wireless_confirmed,
+)
 
 SIGNAL_STRENGTH_UNIT_MAP = {
     "dBm": SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -70,12 +61,13 @@ SPEED_UNIT_MAP = {
 }
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroSensorEntityDescription(EeroEntityDescription, SensorEntityDescription):
     """Class to describe an Eero sensor entity."""
 
-    native_value: Callable = lambda resource, key: getattr(resource, key)
-    entity_category: str[EntityCategory] | None = EntityCategory.DIAGNOSTIC
+    native_unit_of_measurement: Callable | str | None = None
+    native_value: Callable = getattr
+    entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
     activity_type: bool = False
     wireless_only: bool = False
 
@@ -85,7 +77,7 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         key="ad_block_status",
         name="Ad Blocking Status",
         device_class=SensorDeviceClass.ENUM,
-        options=[STATE_DISABLED, STATE_NETWORK, STATE_PROFILE],
+        options=[State.DISABLED, State.NETWORK, State.PROFILE],
         premium_type=True,
     ),
     EeroSensorEntityDescription(
@@ -114,9 +106,11 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Threat Blocks Day",
         native_unit_of_measurement="threats",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: getattr(resource, key)["blocked"]
-        if resource.is_network
-        else getattr(resource, key),
+        native_value=lambda resource, key: (
+            getattr(resource, key)["blocked"]
+            if isinstance(resource, EeroNetwork)
+            else getattr(resource, key)
+        ),
         activity_type=True,
     ),
     EeroSensorEntityDescription(
@@ -124,9 +118,11 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Threat Blocks Week",
         native_unit_of_measurement="threats",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: getattr(resource, key)["blocked"]
-        if resource.is_network
-        else getattr(resource, key),
+        native_value=lambda resource, key: (
+            getattr(resource, key)["blocked"]
+            if isinstance(resource, EeroNetwork)
+            else getattr(resource, key)
+        ),
         activity_type=True,
     ),
     EeroSensorEntityDescription(
@@ -134,9 +130,11 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Threat Blocks Month",
         native_unit_of_measurement="threats",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: getattr(resource, key)["blocked"]
-        if resource.is_network
-        else getattr(resource, key),
+        native_value=lambda resource, key: (
+            getattr(resource, key)["blocked"]
+            if isinstance(resource, EeroNetwork)
+            else getattr(resource, key)
+        ),
         activity_type=True,
     ),
     EeroSensorEntityDescription(
@@ -301,125 +299,143 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroSensorEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in SENSOR_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
             activity = entry[CONF_ACTIVITY].get(network.id, {})
-            for key, description in SUPPORTED_KEYS.items():
-                if any(
+            entities.extend(
+                EeroSensorEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=None,
+                    description=description,
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                )
+                for description in SENSOR_DESCRIPTIONS
+                if all(
                     [
-                        description.premium_type and not network.premium_enabled,
-                        description.activity_type
-                        and key not in activity.get(CONF_ACTIVITY_NETWORK, []),
+                        hasattr(network, description.key),
+                        activity_confirmed(
+                            description.activity_type,
+                            description.key,
+                            activity.get(CONF_ACTIVITY_NETWORK, []),
+                        ),
+                        premium_confirmed(
+                            description.premium_type, network.premium_enabled
+                        ),
                     ]
-                ):
-                    continue
-                if hasattr(network, key):
-                    entities.append(
-                        EeroSensorEntity(
-                            coordinator,
-                            network.id,
-                            None,
-                            description,
-                            entry[CONF_MISCELLANEOUS][network.id],
-                        )
-                    )
+                )
+            )
 
             for backup_network in network.backup_networks:
                 if (
                     backup_network.id
                     in entry[CONF_RESOURCES][network.id][CONF_BACKUP_NETWORKS]
                 ):
-                    for key, description in SUPPORTED_KEYS.items():
-                        if hasattr(backup_network, key):
-                            entities.append(
-                                EeroSensorEntity(
-                                    coordinator,
-                                    network.id,
-                                    backup_network.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroSensorEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=backup_network.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SENSOR_DESCRIPTIONS
+                        if hasattr(backup_network, description.key)
+                    )
 
             for eero in network.eeros:
                 if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if any(
+                    entities.extend(
+                        EeroSensorEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=eero.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SENSOR_DESCRIPTIONS
+                        if all(
                             [
-                                description.premium_type
-                                and not network.premium_enabled,
-                                description.activity_type
-                                and key not in activity.get(CONF_ACTIVITY_EEROS, []),
+                                hasattr(eero, description.key),
+                                activity_confirmed(
+                                    description.activity_type,
+                                    description.key,
+                                    activity.get(CONF_ACTIVITY_EEROS, []),
+                                ),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
                             ]
-                        ):
-                            continue
-                        if hasattr(eero, key):
-                            entities.append(
-                                EeroSensorEntity(
-                                    coordinator,
-                                    network.id,
-                                    eero.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                        )
+                    )
 
             for profile in network.profiles:
                 if profile.id in entry[CONF_RESOURCES][network.id][CONF_PROFILES]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if any(
+                    entities.extend(
+                        EeroSensorEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=profile.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SENSOR_DESCRIPTIONS
+                        if all(
                             [
-                                description.premium_type
-                                and not network.premium_enabled,
-                                description.activity_type
-                                and key not in activity.get(CONF_ACTIVITY_PROFILES, []),
+                                hasattr(profile, description.key),
+                                activity_confirmed(
+                                    description.activity_type,
+                                    description.key,
+                                    activity.get(CONF_ACTIVITY_PROFILES, []),
+                                ),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
                             ]
-                        ):
-                            continue
-                        if hasattr(profile, key):
-                            entities.append(
-                                EeroSensorEntity(
-                                    coordinator,
-                                    network.id,
-                                    profile.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                        )
+                    )
 
             for client in network.clients:
                 if client_allowed(client, entry[CONF_RESOURCES][network.id]):
-                    for key, description in SUPPORTED_KEYS.items():
-                        if any(
+                    entities.extend(
+                        EeroSensorEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=client.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SENSOR_DESCRIPTIONS
+                        if all(
                             [
-                                description.premium_type
-                                and not network.premium_enabled,
-                                description.activity_type
-                                and key not in activity.get(CONF_ACTIVITY_CLIENTS, []),
-                                description.wireless_only and not client.wireless,
+                                hasattr(client, description.key),
+                                activity_confirmed(
+                                    description.activity_type,
+                                    description.key,
+                                    activity.get(CONF_ACTIVITY_CLIENTS, []),
+                                ),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                                wireless_confirmed(
+                                    description.wireless_only, client.wireless
+                                ),
                             ]
-                        ):
-                            continue
-                        if hasattr(client, key):
-                            entities.append(
-                                EeroSensorEntity(
-                                    coordinator,
-                                    network.id,
-                                    client.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                        )
+                    )
 
     async_add_entities(entities)
 
 
 class EeroSensorEntity(EeroEntity, SensorEntity):
     """Representation of an Eero sensor entity."""
+
+    entity_description: EeroSensorEntityDescription
 
     @property
     def native_value(self) -> StateType | datetime:
@@ -448,9 +464,8 @@ class EeroSensorEntity(EeroEntity, SensorEntity):
         if self.entity_description.extra_attrs:
             for key, func in self.entity_description.extra_attrs.items():
                 attrs[key] = func(self.resource)
-        if (
-            self.entity_description.key.startswith("blocked")
-            and self.resource.is_network
+        if self.entity_description.key.startswith("blocked") and isinstance(
+            self.resource, EeroNetwork
         ):
             data = getattr(self.resource, self.entity_description.key)
             attrs = {key: value for key, value in data.items() if key != "blocked"}
@@ -459,19 +474,18 @@ class EeroSensorEntity(EeroEntity, SensorEntity):
                 self.resource, self.entity_description.key
             )
         if self.entity_description.key.endswith("clients_count"):
-            if self.resource.is_eero or self.resource.is_profile:
+            if isinstance(self.resource, (EeroDevice, EeroProfile)):
                 attrs["clients"] = sorted(self.resource.connected_clients_names)
-            for category in DEVICE_CATEGORIES:
-                attr = f"{self.entity_description.key}_{category}"
+            for category in DeviceCategory:
+                attr = f"{self.entity_description.key}_{category.value}"
                 if hasattr(self.resource, attr):
-                    attrs[category] = getattr(self.resource, attr)
-        if self.entity_description.key == "status" and self.resource.is_backup_network:
+                    attrs[category.value] = getattr(self.resource, attr)
+        if self.entity_description.key == "status" and isinstance(
+            self.resource, EeroBackupNetwork
+        ):
             attrs["checked"] = self.resource.checked
-            if all(
-                [
-                    self.state == STATE_FAILURE,
-                    failure_reason := self.resource.failure_reason,
-                ]
-            ):
-                attrs["failure_reason"] = failure_reason.lower()
+            if self.state == State.FAILURE:
+                failure_reason = self.resource.failure_reason
+                if failure_reason and isinstance(failure_reason, str):
+                    attrs["failure_reason"] = failure_reason.lower()
         return attrs

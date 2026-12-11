@@ -1,7 +1,5 @@
 """Support for Eero select entities."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
@@ -10,7 +8,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import EeroEntity, EeroEntityDescription
 from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,
@@ -19,25 +16,28 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN,
 )
+from .entity import EeroEntity, EeroEntityDescription
+from .util import premium_confirmed
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroSelectEntityDescription(EeroEntityDescription, SelectEntityDescription):
     """Class to describe an Eero select entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.CONFIG
+    options_key: str | None = None
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
 SELECT_DESCRIPTIONS: list[EeroSelectEntityDescription] = [
     EeroSelectEntityDescription(
         key="nightlight_mode",
         name="Nightlight Mode",
-        options="nightlight_mode_options",
+        options_key="nightlight_mode_options",
     ),
     EeroSelectEntityDescription(
         key="preferred_update_hour",
         name="Preferred Update Time",
-        options="preferred_update_hour_options",
+        options_key="preferred_update_hour_options",
     ),
 ]
 
@@ -52,41 +52,49 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroSelectEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in SELECT_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
-            for key, description in SUPPORTED_KEYS.items():
-                if description.premium_type and not network.premium_enabled:
-                    continue
-                if hasattr(network, key):
-                    entities.append(
-                        EeroSelectEntity(
-                            coordinator,
-                            network.id,
-                            None,
-                            description,
-                            entry[CONF_MISCELLANEOUS][network.id],
-                        )
-                    )
+            entities.extend(
+                EeroSelectEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=None,
+                    description=description,
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                )
+                for description in SELECT_DESCRIPTIONS
+                if all(
+                    [
+                        hasattr(network, description.key),
+                        premium_confirmed(
+                            description.premium_type, network.premium_enabled
+                        ),
+                    ]
+                )
+            )
 
             for eero in network.eeros:
                 if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        if hasattr(eero, key):
-                            entities.append(
-                                EeroSelectEntity(
-                                    coordinator,
-                                    network.id,
-                                    eero.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroSelectEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=eero.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SELECT_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(eero, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
     async_add_entities(entities)
 
@@ -99,7 +107,9 @@ class EeroSelectEntity(SelectEntity, EeroEntity):
     @property
     def options(self) -> list[str]:
         """Return a set of selectable options."""
-        return getattr(self.resource, self.entity_description.options)
+        if options_key := self.entity_description.options_key:
+            return getattr(self.resource, options_key)
+        return []
 
     @property
     def current_option(self) -> str | None:

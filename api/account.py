@@ -1,7 +1,5 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from .network import EeroNetwork
 from .resource import EeroResource
 
@@ -39,7 +37,7 @@ class EeroAccount(EeroResource):
         return self.data.get("premium_status")
 
     @property
-    def networks(self) -> list[EeroNetwork | None]:
+    def networks(self) -> list[EeroNetwork]:
         """Networks."""
         return [
             EeroNetwork(self.api, self, network)

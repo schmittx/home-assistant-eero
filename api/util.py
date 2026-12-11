@@ -1,15 +1,13 @@
 """Eero API."""
 
-from __future__ import annotations
-
 import io
 
 import pyqrcode
 
-from .const import STATE_ACTIVE, STATE_TRIALING
+from .const import State
 
 
-def generate_qr_code(ssid: str, password: str | None) -> bytes | None:
+def generate_qr_code(ssid: str | None, password: str | None) -> bytes | None:
     """Generate QR code."""
     if ssid is None:
         return None
@@ -34,6 +32,8 @@ def generate_qr_code(ssid: str, password: str | None) -> bytes | None:
 
 def backup_access_point_ok(capable: bool | None, requirements: dict | None) -> bool:
     """Backup access point OK."""
+    if capable is None or requirements is None:
+        return False
     return capable and all(bool(value) for value in requirements.values())
 
 
@@ -42,6 +42,6 @@ def premium_ok(capable: bool | None, status: str | None) -> bool:
     return all(
         [
             capable,
-            status in [STATE_ACTIVE, STATE_TRIALING],
+            status in [State.ACTIVE, State.TRIALING],
         ]
     )

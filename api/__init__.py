@@ -1,9 +1,8 @@
 """Eero API."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 import datetime
+from http import HTTPMethod
 import json
 import logging
 from pathlib import Path
@@ -14,22 +13,18 @@ import aiofiles
 from dateutil import relativedelta
 import requests
 
+from homeassistant.util import dt as dt_util
+
 from .account import EeroAccount
 from .const import (
     ACTIVITY_MAP,
     API_ENDPOINT,
-    CADENCE_DAILY,
-    CADENCE_HOURLY,
     EERO_LOGO_ICON,
-    METHOD_DELETE,
-    METHOD_GET,
-    METHOD_POST,
-    METHOD_PUT,
-    PERIOD_DAY,
-    PERIOD_MONTH,
-    PERIOD_WEEK,
     RESOURCE_MAP,
     URL_ACCOUNT,
+    Activity,
+    Cadence,
+    Period,
 )
 from .util import backup_access_point_ok, premium_ok
 
@@ -65,7 +60,7 @@ class EeroException(Exception):
             exception = f"{exception}\n- Payload: {self.payload}"
         if self.server_time:
             exception = f"{exception}\n- Server time: {self.server_time}"
-        _LOGGER.warning(exception)
+        _LOGGER.error(exception)
 
 
 class EeroAPI:
@@ -94,51 +89,30 @@ class EeroAPI:
             return {"s": self.user_token}
         return {}
 
-    def call(self, method: str, url: str, **kwargs) -> dict[str, Any]:
+    def call(self, method: HTTPMethod, url: str, **kwargs) -> dict[str, Any] | None:
         """Call."""
-        if method not in [METHOD_DELETE, METHOD_GET, METHOD_POST, METHOD_PUT]:
-            return None
         _LOGGER.debug("Calling API with method: %s and URL: %s", method, url)
-        if method == METHOD_DELETE:
-            response = self.parse_response(
-                lambda: self.session.delete(
-                    url=f"{API_ENDPOINT}{url}", cookies=self.cookie, **kwargs
-                )
+        response = self.parse_response(
+            lambda: self.session.request(
+                method=method, url=f"{API_ENDPOINT}{url}", cookies=self.cookie, **kwargs
             )
-        elif method == METHOD_GET:
-            response = self.parse_response(
-                lambda: self.session.get(
-                    url=f"{API_ENDPOINT}{url}", cookies=self.cookie, **kwargs
-                )
-            )
-        elif method == METHOD_POST:
-            response = self.parse_response(
-                lambda: self.session.post(
-                    url=f"{API_ENDPOINT}{url}", cookies=self.cookie, **kwargs
-                )
-            )
-        elif method == METHOD_PUT:
-            response = self.parse_response(
-                lambda: self.session.put(
-                    url=f"{API_ENDPOINT}{url}", cookies=self.cookie, **kwargs
-                )
-            )
+        )
         self.save_response(response=response, name=url)
         return response
 
     def define_period(self, period: str, timezone: str) -> tuple:
         """Define period."""
         start, end, cadence = None, None, None
-        now = datetime.datetime.now(tz=ZoneInfo(timezone))
-        if period == PERIOD_DAY:
+        now = dt_util.now(ZoneInfo(timezone))
+        if period == Period.DAY:
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             end = (
                 start
                 + relativedelta.relativedelta(days=1)
                 - datetime.timedelta(seconds=1)
             )
-            cadence = CADENCE_HOURLY
-        elif period == PERIOD_WEEK:
+            cadence = Cadence.HOURLY
+        elif period == Period.WEEK:
             start = now - relativedelta.relativedelta(days=now.weekday() + 1)
             start = start.replace(hour=0, minute=0, second=0, microsecond=0)
             end = (
@@ -146,15 +120,15 @@ class EeroAPI:
                 + relativedelta.relativedelta(weeks=1)
                 - datetime.timedelta(seconds=1)
             )
-            cadence = CADENCE_DAILY
-        elif period == PERIOD_MONTH:
+            cadence = Cadence.DAILY
+        elif period == Period.MONTH:
             start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             end = (
                 start
                 + relativedelta.relativedelta(months=1)
                 - datetime.timedelta(seconds=1)
             )
-            cadence = CADENCE_DAILY
+            cadence = Cadence.DAILY
         else:
             return (start, end, cadence)
         start = f"{start.astimezone(datetime.UTC).replace(tzinfo=None).isoformat()}Z"
@@ -182,32 +156,34 @@ class EeroAPI:
             return text
         return None
 
-    def login(self, login: str | int) -> dict[str, Any]:
+    def login(self, login: str | int) -> dict[str, Any] | None:
         """Login."""
         _LOGGER.debug("Using login: %s", login)
         response = self.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url="/2.2/login",
             json={"login": login},
         )
-        self.user_token = response["user_token"]
+        if response:
+            self.user_token = response["user_token"]
         return response
 
-    def login_refresh(self) -> dict[str, Any]:
+    def login_refresh(self) -> dict[str, Any] | None:
         """Login refresh."""
         _LOGGER.debug("Refreshing session")
         response = self.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url="/2.2/login/refresh",
         )
-        self.user_token = response["user_token"]
+        if response:
+            self.user_token = response["user_token"]
         return response
 
-    def login_verify(self, code: str) -> dict[str, Any]:
+    def login_verify(self, code: str) -> dict[str, Any] | None:
         """Login verify."""
         _LOGGER.debug("Verifying login with code: %s", code)
         return self.call(
-            method=METHOD_POST,
+            method=HTTPMethod.POST,
             url="/2.2/login/verify",
             json={"code": code},
         )
@@ -224,7 +200,7 @@ class EeroAPI:
                 payload=response.text,
             ) from exception
 
-    def parse_response(self, function: Callable) -> dict[str, Any]:
+    def parse_response(self, function: Callable) -> dict[str, Any] | None:
         """Parse response."""
         response = self.timeout(function)
         if not response.ok:
@@ -291,120 +267,135 @@ class EeroAPI:
         if config is None:
             config = {}
         try:
-            account = self.call(method=METHOD_GET, url=URL_ACCOUNT)
+            account = self.call(method=HTTPMethod.GET, url=URL_ACCOUNT)
             networks = []
-            for network in account["networks"]["data"]:
-                network_url = network["url"]
-                network_id = network_url.replace("/2.2/networks/", "")
-                if any(
-                    [
-                        not config,
-                        network_id in config,
-                    ]
-                ):
-                    network_data = self.call(method=METHOD_GET, url=network_url)
-                    network_data["thread"] = self.call(
-                        method=METHOD_GET,
-                        url=network_data["resources"]["thread"],
-                    )
-
-                    if all(
+            if account:
+                for network in account["networks"]["data"]:
+                    network_url = network["url"]
+                    network_id = network_url.replace("/2.2/networks/", "")
+                    if any(
                         [
-                            any(
+                            not config,
+                            network_id in config,
+                        ]
+                    ):
+                        network_data = self.call(method=HTTPMethod.GET, url=network_url)
+                        if network_data:
+                            network_data["thread"] = self.call(
+                                method=HTTPMethod.GET,
+                                url=network_data["resources"]["thread"],
+                            )
+
+                            if all(
+                                [
+                                    any(
+                                        [
+                                            not config,
+                                            config.get(
+                                                network_id, EeroUpdateConfig()
+                                            ).get_backup_access_points,
+                                        ]
+                                    ),
+                                    backup_access_point_ok(
+                                        capable=network_data["capabilities"][
+                                            "backup_access_point"
+                                        ]["capable"],
+                                        requirements=network_data["capabilities"][
+                                            "backup_access_point"
+                                        ]["requirements"],
+                                    ),
+                                    premium_ok(
+                                        capable=network_data["capabilities"]["premium"][
+                                            "capable"
+                                        ],
+                                        status=network_data["premium_status"],
+                                    ),
+                                ]
+                            ):
+                                backup_access_points = self.call(
+                                    method=HTTPMethod.GET,
+                                    url=f"{network_url}/backup_access_points",
+                                )
+                                if backup_access_points:
+                                    network_data["backup_access_points"] = {
+                                        "count": len(backup_access_points),
+                                        "data": backup_access_points,
+                                    }
+
+                            if any(
                                 [
                                     not config,
                                     config.get(
                                         network_id, EeroUpdateConfig()
-                                    ).get_backup_access_points,
+                                    ).get_devices,
                                 ]
-                            ),
-                            backup_access_point_ok(
-                                capable=network_data["capabilities"][
-                                    "backup_access_point"
-                                ]["capable"],
-                                requirements=network_data["capabilities"][
-                                    "backup_access_point"
-                                ]["requirements"],
-                            ),
-                            premium_ok(
-                                capable=network_data["capabilities"]["premium"][
-                                    "capable"
-                                ],
-                                status=network_data["premium_status"],
-                            ),
-                        ]
-                    ):
-                        backup_access_points = self.call(
-                            method=METHOD_GET,
-                            url=f"{network_url}/backup_access_points",
-                        )
-                        network_data["backup_access_points"] = {
-                            "count": len(backup_access_points),
-                            "data": backup_access_points,
-                        }
-
-                    if any(
-                        [
-                            not config,
-                            config.get(network_id, EeroUpdateConfig()).get_devices,
-                        ]
-                    ):
-                        network_data["devices"] = self.get_resource_data(
-                            network_data, "devices"
-                        )
-
-                    if any(
-                        [
-                            not config,
-                            config.get(network_id, EeroUpdateConfig()).get_profiles,
-                        ]
-                    ):
-                        network_data["profiles"] = self.get_resource_data(
-                            network_data, "profiles"
-                        )
-
-                    update_data = network_data["updates"]
-                    if config.get(network_id, EeroUpdateConfig()).get_release_notes:
-                        update_data["release_notes"] = self.get_release_notes(
-                            url=update_data["manifest_resource"],
-                        )
-                    network_data["updates"] = update_data
-
-                    network_id = network_url.replace("/2.2/networks/", "")
-                    activity_data = {}
-                    for resource, activities in config.get(
-                        network_id, EeroUpdateConfig()
-                    ).activity.items():
-                        resource = RESOURCE_MAP.get(resource, resource)
-                        activity_data[resource] = {}
-                        for activity in activities:
-                            if resource == "profiles":
-                                activity_data[resource][activity] = {}
-                                for profile_id in config.get(
-                                    network_id, EeroUpdateConfig()
-                                ).profiles:
-                                    activity_data[resource][activity][profile_id] = (
-                                        self.update_activity(
-                                            activity=activity,
-                                            network_url=network_url,
-                                            profile_id=profile_id,
-                                            resource=resource,
-                                            timezone=network_data["timezone"]["value"],
-                                        )
-                                    )
-                            else:
-                                activity_data[resource][activity] = (
-                                    self.update_activity(
-                                        activity=activity,
-                                        network_url=network_url,
-                                        profile_id=None,
-                                        resource=resource,
-                                        timezone=network_data["timezone"]["value"],
-                                    )
+                            ):
+                                network_data["devices"] = self.get_resource_data(
+                                    network_data, "devices"
                                 )
-                    network_data["activity"] = activity_data
-                    networks.append(network_data)
-            account["networks"]["data"] = networks
+
+                            if any(
+                                [
+                                    not config,
+                                    config.get(
+                                        network_id, EeroUpdateConfig()
+                                    ).get_profiles,
+                                ]
+                            ):
+                                network_data["profiles"] = self.get_resource_data(
+                                    network_data, "profiles"
+                                )
+
+                            update_data = network_data["updates"]
+                            if config.get(
+                                network_id, EeroUpdateConfig()
+                            ).get_release_notes:
+                                update_data["release_notes"] = self.get_release_notes(
+                                    url=update_data["manifest_resource"],
+                                )
+                            network_data["updates"] = update_data
+
+                            network_id = network_url.replace("/2.2/networks/", "")
+                            activity_data = {}
+                            if activity_config := config.get(
+                                network_id, EeroUpdateConfig()
+                            ).activity:
+                                for resource, activities in activity_config.items():
+                                    resource = RESOURCE_MAP.get(resource, resource)
+                                    activity_data[resource] = {}
+                                    for activity in activities:
+                                        if resource and resource == "profiles":
+                                            activity_data[resource][activity] = {}
+                                            if profiles_config := config.get(
+                                                network_id, EeroUpdateConfig()
+                                            ).profiles:
+                                                for profile_id in profiles_config:
+                                                    activity_data[resource][activity][
+                                                        profile_id
+                                                    ] = self.update_activity(
+                                                        activity=activity,
+                                                        network_url=network_url,
+                                                        profile_id=profile_id,
+                                                        resource=resource,
+                                                        timezone=network_data[
+                                                            "timezone"
+                                                        ]["value"],
+                                                    )
+                                        elif resource:
+                                            activity_data[resource][activity] = (
+                                                self.update_activity(
+                                                    activity=activity,
+                                                    network_url=network_url,
+                                                    profile_id=None,
+                                                    resource=resource,
+                                                    timezone=network_data["timezone"][
+                                                        "value"
+                                                    ],
+                                                )
+                                            )
+                                network_data["activity"] = activity_data
+                        networks.append(network_data)
+                account["networks"]["data"] = networks
             self.save_response(response=account, name="update_data")
             self.data = EeroAccount(self, account)
         except EeroException:
@@ -415,30 +406,34 @@ class EeroAPI:
         self,
         network_data: dict,
         resource: str,
-    ) -> dict:
+    ) -> dict | None:
         """Get resource data."""
         resource_data = self.call(
-            method=METHOD_GET,
+            method=HTTPMethod.GET,
             url=network_data["resources"][resource],
         )
-        return {
-            "count": len(resource_data),
-            "data": resource_data,
-        }
+        return (
+            {
+                "count": len(resource_data),
+                "data": resource_data,
+            }
+            if resource_data
+            else None
+        )
 
     def update_activity(
         self,
-        activity: str,
+        activity: Activity,
         network_url: str,
-        profile_id: int,
+        profile_id: int | None,
         resource: str,
         timezone: str,
-    ) -> list[dict]:
+    ) -> list[dict] | None:
         """Update activity."""
         activity_url = ACTIVITY_MAP[activity][0].format(network_url)
         if resource != "network":
             activity_url = f"{activity_url}/{resource}"
-        if resource == "profiles":
+        if resource == "profiles" and profile_id is not None:
             activity_url = f"{activity_url}/{profile_id}"
         start, end, cadence = self.define_period(
             period=ACTIVITY_MAP[activity][2],
@@ -453,11 +448,15 @@ class EeroAPI:
         if ACTIVITY_MAP[activity][1]:
             json_data["insight_type"] = ACTIVITY_MAP[activity][1]
         data = self.call(
-            method=METHOD_GET,
+            method=HTTPMethod.GET,
             url=activity_url,
             json=json_data,
         )
-        return data.get("insights", data.get("series", data.get("values")))
+        return (
+            data.get("insights", data.get("series", data.get("values")))
+            if data
+            else None
+        )
 
 
 class EeroUpdateConfig:

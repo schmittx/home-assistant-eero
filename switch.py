@@ -1,7 +1,5 @@
 """Support for Eero switch entities."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import EeroEntity, EeroEntityDescription
 from .const import (
     CONF_BACKUP_NETWORKS,
     CONF_MISCELLANEOUS,
@@ -26,15 +23,16 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
-from .util import client_allowed
+from .entity import EeroEntity, EeroEntityDescription
+from .util import client_allowed, premium_confirmed
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroSwitchEntityDescription(EeroEntityDescription, SwitchEntityDescription):
     """Class to describe an Eero switch entity."""
 
-    device_class: str[SwitchDeviceClass] | None = SwitchDeviceClass.SWITCH
-    entity_category: str[EntityCategory] | None = EntityCategory.CONFIG
+    device_class: SwitchDeviceClass | None = SwitchDeviceClass.SWITCH
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
 SWITCH_DESCRIPTIONS: list[EeroSwitchEntityDescription] = [
@@ -121,7 +119,9 @@ SWITCH_DESCRIPTIONS: list[EeroSwitchEntityDescription] = [
         extra_attrs={
             "guest_network_name": lambda resource: resource.guest_network_name,
             "guest_network_password": lambda resource: resource.guest_network_password,
-            "connected_guest_clients": lambda resource: resource.connected_guest_clients_count,
+            "connected_guest_clients": lambda resource: (
+                resource.connected_guest_clients_count
+            ),
         },
     ),
     EeroSwitchEntityDescription(
@@ -163,8 +163,12 @@ SWITCH_DESCRIPTIONS: list[EeroSwitchEntityDescription] = [
             "channel": lambda resource: resource.thread_channel,
             "pan_id": lambda resource: resource.thread_pan_id,
             "extended_pan_id": lambda resource: resource.thread_xpan_id,
-            "commissioning_credential": lambda resource: resource.thread_commissioning_credential,
-            "active_operational_dataset": lambda resource: resource.thread_active_operational_dataset,
+            "commissioning_credential": lambda resource: (
+                resource.thread_commissioning_credential
+            ),
+            "active_operational_dataset": lambda resource: (
+                resource.thread_active_operational_dataset
+            ),
         },
     ),
     EeroSwitchEntityDescription(
@@ -193,80 +197,97 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroSwitchEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in SWITCH_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
-            for key, description in SUPPORTED_KEYS.items():
-                if description.premium_type and not network.premium_enabled:
-                    continue
-                if hasattr(network, key):
-                    entities.append(
-                        EeroSwitchEntity(
-                            coordinator,
-                            network.id,
-                            None,
-                            description,
-                            entry[CONF_MISCELLANEOUS][network.id],
-                        )
-                    )
+            entities.extend(
+                EeroSwitchEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=None,
+                    description=description,
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                )
+                for description in SWITCH_DESCRIPTIONS
+                if all(
+                    [
+                        hasattr(network, description.key),
+                        premium_confirmed(
+                            description.premium_type, network.premium_enabled
+                        ),
+                    ]
+                )
+            )
 
             for backup_network in network.backup_networks:
                 if (
                     backup_network.id
                     in entry[CONF_RESOURCES][network.id][CONF_BACKUP_NETWORKS]
                 ):
-                    for key, description in SUPPORTED_KEYS.items():
-                        if hasattr(backup_network, key):
-                            entities.append(
-                                EeroSwitchEntity(
-                                    coordinator,
-                                    network.id,
-                                    backup_network.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroSwitchEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=backup_network.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SWITCH_DESCRIPTIONS
+                        if hasattr(backup_network, description.key)
+                    )
 
             for profile in network.profiles:
                 if profile.id in entry[CONF_RESOURCES][network.id][CONF_PROFILES]:
-                    for key, description in SUPPORTED_KEYS.items():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        if hasattr(profile, key):
-                            entities.append(
-                                EeroSwitchEntity(
-                                    coordinator,
-                                    network.id,
-                                    profile.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroSwitchEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=profile.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SWITCH_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(profile, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
             for client in network.clients:
                 if client_allowed(client, entry[CONF_RESOURCES][network.id]):
-                    for key, description in SUPPORTED_KEYS.items():
-                        if description.premium_type and not network.premium_enabled:
-                            continue
-                        if hasattr(client, key):
-                            entities.append(
-                                EeroSwitchEntity(
-                                    coordinator,
-                                    network.id,
-                                    client.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                )
-                            )
+                    entities.extend(
+                        EeroSwitchEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=client.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                        )
+                        for description in SWITCH_DESCRIPTIONS
+                        if all(
+                            [
+                                hasattr(client, description.key),
+                                premium_confirmed(
+                                    description.premium_type, network.premium_enabled
+                                ),
+                            ]
+                        )
+                    )
 
     async_add_entities(entities)
 
 
 class EeroSwitchEntity(EeroEntity, SwitchEntity):
     """Representation of an Eero switch entity."""
+
+    entity_description: EeroSwitchEntityDescription
 
     @property
     def is_on(self) -> bool | None:

@@ -1,7 +1,5 @@
 """Support for Eero image entities."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,10 +10,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import EeroEntity, EeroEntityDescription
+from . import EeroDataUpdateCoordinator
 from .const import (
     CONF_BACKUP_NETWORKS,
     CONF_MISCELLANEOUS,
@@ -24,13 +21,14 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN as EERO_DOMAIN,
 )
+from .entity import EeroEntity, EeroEntityDescription
 
 
-@dataclass
+@dataclass(frozen=True)
 class EeroImageEntityDescription(EeroEntityDescription, ImageEntityDescription):
     """Class to describe an Eero image entity."""
 
-    entity_category: str[EntityCategory] | None = EntityCategory.DIAGNOSTIC
+    entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
     ssid: str | None = None
     password: str | None = None
     state: Callable[[Any], bool] | None = None
@@ -58,42 +56,40 @@ async def async_setup_entry(
     coordinator = entry[DATA_COORDINATOR]
     entities: list[EeroImageEntity] = []
 
-    SUPPORTED_KEYS = {
-        description.key: description for description in IMAGE_DESCRIPTIONS
-    }
-
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
-            for key, description in SUPPORTED_KEYS.items():
-                if hasattr(network, key):
-                    entities.append(
-                        EeroImageEntity(
-                            coordinator,
-                            network.id,
-                            None,
-                            description,
-                            entry[CONF_MISCELLANEOUS][network.id],
-                            hass,
-                        )
-                    )
+            entities.extend(
+                EeroImageEntity(
+                    coordinator=coordinator,
+                    config_entry=config_entry,
+                    network_id=network.id,
+                    resource_id=None,
+                    description=description,
+                    miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                    hass=hass,
+                )
+                for description in IMAGE_DESCRIPTIONS
+                if hasattr(network, description.key)
+            )
 
             for backup_network in network.backup_networks:
                 if (
                     backup_network.id
                     in entry[CONF_RESOURCES][network.id][CONF_BACKUP_NETWORKS]
                 ):
-                    for key, description in SUPPORTED_KEYS.items():
-                        if hasattr(backup_network, key):
-                            entities.append(
-                                EeroImageEntity(
-                                    coordinator,
-                                    network.id,
-                                    backup_network.id,
-                                    description,
-                                    entry[CONF_MISCELLANEOUS][network.id],
-                                    hass,
-                                )
-                            )
+                    entities.extend(
+                        EeroImageEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=backup_network.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                            hass=hass,
+                        )
+                        for description in IMAGE_DESCRIPTIONS
+                        if hasattr(backup_network, description.key)
+                    )
 
     async_add_entities(entities)
 
@@ -102,12 +98,14 @@ class EeroImageEntity(EeroEntity, ImageEntity):
     """Representation of an Eero image entity."""
 
     _attr_content_type = "image/png"
+    entity_description: EeroImageEntityDescription
 
     def __init__(
         self,
-        coordinator: DataUpdateCoordinator,
+        coordinator: EeroDataUpdateCoordinator,
+        config_entry: ConfigEntry,
         network_id: str,
-        resource_id: str,
+        resource_id: str | None,
         description: EeroImageEntityDescription,
         miscellaneous: dict[str, Any],
         hass: HomeAssistant,
@@ -115,6 +113,7 @@ class EeroImageEntity(EeroEntity, ImageEntity):
         """Initialize device."""
         super().__init__(
             coordinator,
+            config_entry,
             network_id,
             resource_id,
             description,
@@ -133,9 +132,10 @@ class EeroImageEntity(EeroEntity, ImageEntity):
     async def async_added_to_hass(self) -> None:
         """Fetch and set initial data and state."""
         await super().async_added_to_hass()
-        await self.resource.api.generate_default_qr_code()
-        self._current_image = getattr(self.resource, self.entity_description.key)
-        self._attr_image_last_updated = dt_util.utcnow()
+        if self.resource:
+            await self.resource.api.generate_default_qr_code()
+            self._current_image = getattr(self.resource, self.entity_description.key)
+            self._attr_image_last_updated = dt_util.utcnow()
 
     def image(self) -> bytes | None:
         """Return bytes of image."""
