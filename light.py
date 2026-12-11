@@ -1,6 +1,7 @@
 """Support for Eero light entities."""
 
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 from homeassistant.components.light import (
@@ -13,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util.color import brightness_to_value
 
 from .api.eero import EeroDevice
 from .const import (
@@ -24,6 +26,8 @@ from .const import (
     DOMAIN as EERO_DOMAIN,
 )
 from .entity import EeroEntity, EeroEntityDescription
+
+BRIGHTNESS_SCALE = (1, 100)
 
 
 @dataclass(frozen=True)
@@ -103,7 +107,11 @@ class EeroLightEntity(EeroEntity, LightEntity):
         """Turn the entity on."""
         if isinstance(self.resource, EeroDevice):
             if LightServiceArgument.BRIGHTNESS in kwargs:
-                brightness = int(kwargs[LightServiceArgument.BRIGHTNESS] * 100 / 255)
+                brightness = math.ceil(
+                    brightness_to_value(
+                        BRIGHTNESS_SCALE, kwargs[LightServiceArgument.BRIGHTNESS]
+                    )
+                )
                 self.resource.set_status_light_brightness(value=brightness)
             else:
                 self.resource.set_status_light_on()

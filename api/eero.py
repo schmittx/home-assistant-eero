@@ -2,7 +2,6 @@
 
 from datetime import time
 from http import HTTPMethod
-from types import MethodType
 
 from .const import State
 from .firmware import EeroFirmware
@@ -133,18 +132,18 @@ class EeroDevice(EeroResource):
             json={"led_on": value},
         )
 
-    def set_status_light_brightness(self, value: int) -> MethodType | None:
+    def set_status_light_brightness(self, value: int) -> None:
         """Set status light brightness."""
         if not isinstance(value, int):
-            return None
+            return
         if not value:
-            return self.set_status_light_off
+            self.set_status_light_off()
+            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=self.url_led,
             json={"led_brightness": value},
         )
-        return None
 
     def set_status_light_off(self) -> None:
         """Set status light off."""

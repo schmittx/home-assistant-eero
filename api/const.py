@@ -1,6 +1,7 @@
 """Eero API."""
 
 from enum import StrEnum
+from pathlib import Path
 
 
 class Activity(StrEnum):
@@ -134,9 +135,7 @@ DEVICE_CATEGORY_TYPE_MAP = {
     DeviceType.GENERIC: DeviceCategory.OTHER,
 }
 
-EERO_LOGO_ICON = (
-    "/config/custom_components/eero/api/images/logo_icon_white_background.png"
-)
+EERO_LOGO_ICON = Path(__file__).parent / "images" / "logo_icon_white_background.png"
 
 
 class InsightType(StrEnum):
