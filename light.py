@@ -4,10 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.components.light import (
-    ATTR_BRIGHTNESS,
     ColorMode,
     LightEntity,
     LightEntityDescription,
+    LightServiceArgument,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
@@ -102,8 +102,8 @@ class EeroLightEntity(EeroEntity, LightEntity):
     def turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         if isinstance(self.resource, EeroDevice):
-            if ATTR_BRIGHTNESS in kwargs:
-                brightness = int(kwargs[ATTR_BRIGHTNESS] * 100 / 255)
+            if LightServiceArgument.BRIGHTNESS in kwargs:
+                brightness = int(kwargs[LightServiceArgument.BRIGHTNESS] * 100 / 255)
                 self.resource.set_status_light_brightness(value=brightness)
             else:
                 self.resource.set_status_light_on()

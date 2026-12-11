@@ -13,12 +13,7 @@ from homeassistant.components.device_tracker import (
     SourceType,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import (
-    ATTR_MANUFACTURER,
-    STATE_HOME,
-    STATE_NOT_HOME,
-    EntityCategory,
-)
+from homeassistant.const import STATE_HOME, STATE_NOT_HOME, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -37,6 +32,8 @@ from .const import (
 )
 from .entity import EeroEntity, EeroEntityDescription
 from .util import client_allowed, premium_confirmed
+
+ATTR_MANUFACTURER = "manufacturer"
 
 
 @dataclass(frozen=True)
