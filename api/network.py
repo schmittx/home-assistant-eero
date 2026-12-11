@@ -72,7 +72,7 @@ class EeroNetwork(EeroResource):
 
     @property
     def adblock_day(self) -> int | None:
-        """Adblock dasy."""
+        """Adblock days."""
         for series in (
             self.data.get("activity", {}).get("network", {}).get("adblock_day", [])
         ):

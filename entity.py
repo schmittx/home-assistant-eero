@@ -39,13 +39,13 @@ from .util import generate_device_identifier
 SET_BLOCKED_APPS_SCHEMA = probatio.Schema(
     {
         probatio.Required(ATTR_BLOCKED_APPS): probatio.All(
-            cv.ensure_list, [probatio.In(SUPPORTED_APPS.keys())]
+            probatio.EnsureList(), [probatio.In(SUPPORTED_APPS.keys())]
         ),
         probatio.Optional(ATTR_TARGET_PROFILE, default=[]): probatio.All(
-            cv.ensure_list, [probatio.Any(cv.positive_int, cv.string)]
+            probatio.EnsureList(), [probatio.Any(cv.positive_int, cv.string)]
         ),
         probatio.Optional(ATTR_TARGET_NETWORK, default=[]): probatio.All(
-            cv.ensure_list, [probatio.Any(cv.positive_int, cv.string)]
+            probatio.EnsureList(), [probatio.Any(cv.positive_int, cv.string)]
         ),
     }
 )

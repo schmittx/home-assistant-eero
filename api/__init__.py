@@ -1,7 +1,7 @@
 """Eero API."""
 
 from collections.abc import Callable
-import datetime
+import datetime as dt
 from http import HTTPMethod
 import json
 import logging
@@ -106,33 +106,23 @@ class EeroAPI:
         now = dt_util.now(ZoneInfo(timezone))
         if period == Period.DAY:
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            end = (
-                start
-                + relativedelta.relativedelta(days=1)
-                - datetime.timedelta(seconds=1)
-            )
+            end = start + relativedelta.relativedelta(days=1) - dt.timedelta(seconds=1)
             cadence = Cadence.HOURLY
         elif period == Period.WEEK:
             start = now - relativedelta.relativedelta(days=now.weekday() + 1)
             start = start.replace(hour=0, minute=0, second=0, microsecond=0)
-            end = (
-                start
-                + relativedelta.relativedelta(weeks=1)
-                - datetime.timedelta(seconds=1)
-            )
+            end = start + relativedelta.relativedelta(weeks=1) - dt.timedelta(seconds=1)
             cadence = Cadence.DAILY
         elif period == Period.MONTH:
             start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             end = (
-                start
-                + relativedelta.relativedelta(months=1)
-                - datetime.timedelta(seconds=1)
+                start + relativedelta.relativedelta(months=1) - dt.timedelta(seconds=1)
             )
             cadence = Cadence.DAILY
         else:
             return (start, end, cadence)
-        start = f"{start.astimezone(datetime.UTC).replace(tzinfo=None).isoformat()}Z"
-        end = f"{end.astimezone(datetime.UTC).replace(tzinfo=None).isoformat()}Z"
+        start = f"{start.astimezone(dt.UTC).replace(tzinfo=None).isoformat()}Z"
+        end = f"{end.astimezone(dt.UTC).replace(tzinfo=None).isoformat()}Z"
         return (start, end, cadence)
 
     async def generate_default_qr_code(self) -> None:

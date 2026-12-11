@@ -13,9 +13,13 @@ from homeassistant.components.device_tracker import (
     SourceType,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_MANUFACTURER, STATE_HOME, STATE_NOT_HOME
+from homeassistant.const import (
+    ATTR_MANUFACTURER,
+    STATE_HOME,
+    STATE_NOT_HOME,
+    EntityCategory,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
