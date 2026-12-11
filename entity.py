@@ -5,26 +5,20 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
-import probatio
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EeroDataUpdateCoordinator
 from .api.backup_network import EeroBackupNetwork
 from .api.client import EeroClient
-from .api.const import SUPPORTED_APPS
 from .api.eero import EeroDevice, EeroDeviceBeacon
 from .api.network import EeroNetwork
 from .api.profile import EeroProfile
 from .api.resource import EeroResource
 from .const import (
-    ATTR_BLOCKED_APPS,
-    ATTR_TARGET_NETWORK,
-    ATTR_TARGET_PROFILE,
     CONF_PREFIX_NETWORK_NAME,
     CONF_SUFFIX_CONNECTION_TYPE,
     MANUFACTURER,
@@ -35,20 +29,6 @@ from .const import (
     MODEL_PROFILE,
 )
 from .util import generate_device_identifier
-
-SET_BLOCKED_APPS_SCHEMA = probatio.Schema(
-    {
-        probatio.Required(ATTR_BLOCKED_APPS): probatio.All(
-            probatio.EnsureList(), [probatio.In(SUPPORTED_APPS.keys())]
-        ),
-        probatio.Optional(ATTR_TARGET_PROFILE, default=[]): probatio.All(
-            probatio.EnsureList(), [probatio.Any(cv.positive_int, cv.string)]
-        ),
-        probatio.Optional(ATTR_TARGET_NETWORK, default=[]): probatio.All(
-            probatio.EnsureList(), [probatio.Any(cv.positive_int, cv.string)]
-        ),
-    }
-)
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
