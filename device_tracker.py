@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import EeroDataUpdateCoordinator
 from .api.client import EeroClient
+from .api.profile import EeroProfile
 from .const import (
     CONF_CONSIDER_HOME,
     CONF_MISCELLANEOUS,
@@ -76,13 +77,8 @@ async def async_setup_entry(
                             miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
                         )
                         for description in DEVICE_TRACKER_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(profile, description.key),
-                                premium_confirmed(
-                                    description.premium_type, network.premium_enabled
-                                ),
-                            ]
+                        if premium_confirmed(
+                            description.premium_type, network.premium_enabled
                         )
                     )
 
@@ -98,13 +94,8 @@ async def async_setup_entry(
                             miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
                         )
                         for description in DEVICE_TRACKER_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(client, description.key),
-                                premium_confirmed(
-                                    description.premium_type, network.premium_enabled
-                                ),
-                            ]
+                        if premium_confirmed(
+                            description.premium_type, network.premium_enabled
                         )
                     )
 
@@ -143,7 +134,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
     @property
     def is_connected(self) -> bool | None:
         """Return true if the device is connected to the network."""
-        if self.consider_home and isinstance(self.resource, EeroClient):
+        if self.consider_home and isinstance(self.resource, (EeroClient, EeroProfile)):
             if not self.resource.connected:
                 return bool(
                     self.last_seen
@@ -152,7 +143,9 @@ class EeroDeviceTrackerEntity(EeroEntity):
             self.last_seen = dt_util.utcnow()
             return True
         return (
-            self.resource.connected if isinstance(self.resource, EeroClient) else None
+            self.resource.connected
+            if isinstance(self.resource, (EeroClient, EeroProfile))
+            else None
         )
 
     @property
