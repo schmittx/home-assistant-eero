@@ -8,7 +8,7 @@ import probatio
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, CONF_SCAN_INTERVAL, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -96,6 +96,13 @@ PLATFORMS = [
     Platform.TIME,
     Platform.UPDATE,
 ]
+
+RENAMED_SENSOR_KEYS = {
+    "gateway_ip": "gateway_ip_address",
+    "ip": "ip_address",
+    "public_ip": "public_ip_address",
+    "wan_router_ip": "wan_router_ip_address",
+}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -239,6 +246,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     """Set up a config entry."""
     data = config_entry.data
     options = config_entry.options
+
+    @callback
+    def _migrate_unique_id(entity_entry: er.RegistryEntry) -> dict[str, str] | None:
+        prefix, _, key = entity_entry.unique_id.rpartition("-")
+        if entity_entry.domain == Platform.SENSOR and (
+            new_key := RENAMED_SENSOR_KEYS.get(key)
+        ):
+            return {"new_unique_id": f"{prefix}-{new_key}"}
+        return None
+
+    await er.async_migrate_entries(hass, config_entry.entry_id, _migrate_unique_id)
 
     conf_networks = options.get(CONF_NETWORKS, data.get(CONF_NETWORKS, []))
     conf_resources = options.get(CONF_RESOURCES, data.get(CONF_RESOURCES, {}))
@@ -426,12 +444,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         try:
             async with timeout(conf_timeout):
                 account = await hass.async_add_executor_job(api.update, conf_update)
-            # The API may return its initial empty account after swallowing an error.
-            if account is None or (conf_networks and not account.networks):
-                raise UpdateFailed("Eero network data is not ready")
-            return account
-        except EeroException:
-            raise UpdateFailed("Error communicating with API") from None
+        except EeroException as error:
+            raise UpdateFailed("Error communicating with API") from error
+        # The API may return its initial empty account after swallowing an error.
+        if account is None or (conf_networks and not account.networks):
+            raise UpdateFailed("Eero network data is not ready")
+        return account
 
     coordinator = DataUpdateCoordinator(
         hass=hass,
