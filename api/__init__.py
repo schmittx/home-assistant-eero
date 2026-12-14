@@ -258,132 +258,18 @@ class EeroAPI:
             config = {}
         try:
             account = self.call(method=HTTPMethod.GET, url=URL_ACCOUNT)
-            networks = []
             if account:
+                networks = []
                 for network in account["networks"]["data"]:
                     network_url = network["url"]
                     network_id = network_url.replace("/2.2/networks/", "")
-                    if any(
-                        [
-                            not config,
-                            network_id in config,
-                        ]
+                    if config and network_id not in config:
+                        continue
+                    if network_data := self._update_network(
+                        network_url=network_url,
+                        network_config=config.get(network_id, EeroUpdateConfig()),
+                        get_all=not config,
                     ):
-                        network_data = self.call(method=HTTPMethod.GET, url=network_url)
-                        if network_data:
-                            network_data["thread"] = self.call(
-                                method=HTTPMethod.GET,
-                                url=network_data["resources"]["thread"],
-                            )
-
-                            if all(
-                                [
-                                    any(
-                                        [
-                                            not config,
-                                            config.get(
-                                                network_id, EeroUpdateConfig()
-                                            ).get_backup_access_points,
-                                        ]
-                                    ),
-                                    backup_access_point_ok(
-                                        capable=network_data["capabilities"][
-                                            "backup_access_point"
-                                        ]["capable"],
-                                        requirements=network_data["capabilities"][
-                                            "backup_access_point"
-                                        ]["requirements"],
-                                    ),
-                                    premium_ok(
-                                        capable=network_data["capabilities"]["premium"][
-                                            "capable"
-                                        ],
-                                        status=network_data["premium_status"],
-                                    ),
-                                ]
-                            ):
-                                backup_access_points = self.call(
-                                    method=HTTPMethod.GET,
-                                    url=f"{network_url}/backup_access_points",
-                                )
-                                if backup_access_points:
-                                    network_data["backup_access_points"] = {
-                                        "count": len(backup_access_points),
-                                        "data": backup_access_points,
-                                    }
-
-                            if any(
-                                [
-                                    not config,
-                                    config.get(
-                                        network_id, EeroUpdateConfig()
-                                    ).get_devices,
-                                ]
-                            ):
-                                network_data["devices"] = self.get_resource_data(
-                                    network_data, "devices"
-                                )
-
-                            if any(
-                                [
-                                    not config,
-                                    config.get(
-                                        network_id, EeroUpdateConfig()
-                                    ).get_profiles,
-                                ]
-                            ):
-                                network_data["profiles"] = self.get_resource_data(
-                                    network_data, "profiles"
-                                )
-
-                            update_data = network_data["updates"]
-                            if config.get(
-                                network_id, EeroUpdateConfig()
-                            ).get_release_notes:
-                                update_data["release_notes"] = self.get_release_notes(
-                                    url=update_data["manifest_resource"],
-                                )
-                            network_data["updates"] = update_data
-
-                            network_id = network_url.replace("/2.2/networks/", "")
-                            activity_data = {}
-                            if activity_config := config.get(
-                                network_id, EeroUpdateConfig()
-                            ).activity:
-                                for resource, activities in activity_config.items():
-                                    resource = RESOURCE_MAP.get(resource, resource)
-                                    activity_data[resource] = {}
-                                    for activity in activities:
-                                        if resource and resource == "profiles":
-                                            activity_data[resource][activity] = {}
-                                            if profiles_config := config.get(
-                                                network_id, EeroUpdateConfig()
-                                            ).profiles:
-                                                for profile_id in profiles_config:
-                                                    activity_data[resource][activity][
-                                                        profile_id
-                                                    ] = self.update_activity(
-                                                        activity=activity,
-                                                        network_url=network_url,
-                                                        profile_id=profile_id,
-                                                        resource=resource,
-                                                        timezone=network_data[
-                                                            "timezone"
-                                                        ]["value"],
-                                                    )
-                                        elif resource:
-                                            activity_data[resource][activity] = (
-                                                self.update_activity(
-                                                    activity=activity,
-                                                    network_url=network_url,
-                                                    profile_id=None,
-                                                    resource=resource,
-                                                    timezone=network_data["timezone"][
-                                                        "value"
-                                                    ],
-                                                )
-                                            )
-                                network_data["activity"] = activity_data
                         networks.append(network_data)
                 account["networks"]["data"] = networks
             self.save_response(response=account, name="update_data")
@@ -391,6 +277,97 @@ class EeroAPI:
         except EeroException:
             return self.data
         return self.data
+
+    def _update_network(
+        self,
+        network_url: str,
+        network_config: EeroUpdateConfig,
+        get_all: bool,
+    ) -> dict[str, Any] | None:
+        """Get the data of one network."""
+        network_data = self.call(method=HTTPMethod.GET, url=network_url)
+        if not network_data:
+            return None
+        network_data["thread"] = self.call(
+            method=HTTPMethod.GET,
+            url=network_data["resources"]["thread"],
+        )
+
+        capabilities = network_data["capabilities"]
+        if all(
+            [
+                get_all or network_config.get_backup_access_points,
+                backup_access_point_ok(
+                    capable=capabilities["backup_access_point"]["capable"],
+                    requirements=capabilities["backup_access_point"]["requirements"],
+                ),
+                premium_ok(
+                    capable=capabilities["premium"]["capable"],
+                    status=network_data["premium_status"],
+                ),
+            ]
+        ):
+            backup_access_points = self.call(
+                method=HTTPMethod.GET,
+                url=f"{network_url}/backup_access_points",
+            )
+            if backup_access_points:
+                network_data["backup_access_points"] = {
+                    "count": len(backup_access_points),
+                    "data": backup_access_points,
+                }
+
+        if get_all or network_config.get_devices:
+            network_data["devices"] = self.get_resource_data(network_data, "devices")
+
+        if get_all or network_config.get_profiles:
+            network_data["profiles"] = self.get_resource_data(network_data, "profiles")
+
+        if network_config.get_release_notes:
+            network_data["updates"]["release_notes"] = self.get_release_notes(
+                url=network_data["updates"]["manifest_resource"],
+            )
+
+        if network_config.activity:
+            network_data["activity"] = self._update_network_activity(
+                network_url=network_url,
+                network_config=network_config,
+                timezone=network_data["timezone"]["value"],
+            )
+        return network_data
+
+    def _update_network_activity(
+        self,
+        network_url: str,
+        network_config: EeroUpdateConfig,
+        timezone: str,
+    ) -> dict[str, Any]:
+        """Get the activity data of one network."""
+        activity_data: dict[str, Any] = {}
+        for resource, activities in network_config.activity.items():
+            resource = RESOURCE_MAP.get(resource, resource)
+            activity_data[resource] = {}
+            for activity in activities:
+                if resource == "profiles":
+                    activity_data[resource][activity] = {
+                        profile_id: self.update_activity(
+                            activity=activity,
+                            network_url=network_url,
+                            profile_id=profile_id,
+                            resource=resource,
+                            timezone=timezone,
+                        )
+                        for profile_id in network_config.profiles
+                    }
+                elif resource:
+                    activity_data[resource][activity] = self.update_activity(
+                        activity=activity,
+                        network_url=network_url,
+                        profile_id=None,
+                        resource=resource,
+                        timezone=timezone,
+                    )
+        return activity_data
 
     def get_resource_data(
         self,
@@ -461,13 +438,9 @@ class EeroUpdateConfig:
         get_release_notes: bool = False,
     ) -> None:
         """Initialize."""
-        self.activity = activity
-        self.profiles = profiles
+        self.activity: dict = activity or {}
+        self.profiles: list = profiles or []
         self.get_backup_access_points = get_backup_access_points
         self.get_devices = get_devices
         self.get_profiles = bool(profiles)
         self.get_release_notes = get_release_notes
-        if self.activity is None:
-            self.activity = {}
-        if self.profiles is None:
-            self.profiles = []
