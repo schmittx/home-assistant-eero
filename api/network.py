@@ -443,8 +443,8 @@ class EeroNetwork(EeroResource):
         ]
 
     @property
-    def gateway_ip(self) -> str | None:
-        """Gateway IP."""
+    def gateway_ip_address(self) -> str | None:
+        """Gateway IP address."""
         return self.data.get("gateway_ip")
 
     @property
@@ -679,8 +679,8 @@ class EeroNetwork(EeroResource):
         )
 
     @property
-    def public_ip(self) -> str | None:
-        """Public IP."""
+    def public_ip_address(self) -> str | None:
+        """Public IP address."""
         return self.data.get("ip_settings", {}).get("public_ip")
 
     @property
@@ -875,8 +875,8 @@ class EeroNetwork(EeroResource):
         return self.data.get("resources", {}).get("updates")
 
     @property
-    def wan_router_ip(self) -> str | None:
-        """WAN router ip."""
+    def wan_router_ip_address(self) -> str | None:
+        """WAN router IP address."""
         return self.data.get("lease", {}).get("dhcp", {}).get("router")
 
     @property

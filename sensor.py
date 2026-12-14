@@ -183,8 +183,8 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         activity_type=True,
     ),
     EeroSensorEntityDescription(
-        key="gateway_ip",
-        name="Gateway IP",
+        key="gateway_ip_address",
+        name="Gateway IP Address",
         extra_attrs={
             "mac_address": lambda resource: resource.gateway_mac_address,
             "name": lambda resource: resource.gateway_name,
@@ -212,8 +212,9 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         activity_type=True,
     ),
     EeroSensorEntityDescription(
-        key="ip",
+        key="ip_address",
         name="IP Address",
+        icon="mdi:ip-network",
     ),
     EeroSensorEntityDescription(
         key="last_active",
@@ -221,8 +222,33 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         device_class=SensorDeviceClass.TIMESTAMP,
     ),
     EeroSensorEntityDescription(
-        key="public_ip",
-        name="Public IP",
+        key="mac_address",
+        name="MAC Address",
+        icon="mdi:identifier",
+    ),
+    EeroSensorEntityDescription(
+        key="public_ip_address",
+        name="Public IP Address",
+    ),
+    EeroSensorEntityDescription(
+        key="thread_channel",
+        name="Thread Channel",
+        icon="mdi:radio-tower",
+    ),
+    EeroSensorEntityDescription(
+        key="thread_name",
+        name="Thread Network Name",
+        icon="mdi:lan",
+    ),
+    EeroSensorEntityDescription(
+        key="thread_pan_id",
+        name="Thread PAN ID",
+        icon="mdi:identifier",
+    ),
+    EeroSensorEntityDescription(
+        key="thread_xpan_id",
+        name="Thread Extended PAN ID",
+        icon="mdi:identifier",
     ),
     EeroSensorEntityDescription(
         key="signal",
@@ -233,6 +259,14 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         native_unit_of_measurement=lambda resource, key: SIGNAL_STRENGTH_UNIT_MAP.get(
             getattr(resource, key)[1], getattr(resource, key)[1]
         ),
+        wireless_only=True,
+    ),
+    EeroSensorEntityDescription(
+        key="signal_bars",
+        name="Signal Bars",
+        icon="mdi:wifi",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="bars",
         wireless_only=True,
     ),
     EeroSensorEntityDescription(
@@ -280,8 +314,8 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         native_unit_of_measurement=UnitOfDataRate.MEGABITS_PER_SECOND,
     ),
     EeroSensorEntityDescription(
-        key="wan_router_ip",
-        name="WAN Router IP",
+        key="wan_router_ip_address",
+        name="WAN Router IP Address",
         extra_attrs={
             "subnet_mask": lambda resource: resource.wan_subnet_mask,
         },

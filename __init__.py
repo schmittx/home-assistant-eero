@@ -62,11 +62,8 @@ from .const import (
     DEFAULT_WIRELESS_CLIENTS_FILTER,
     DOMAIN,
     MANUFACTURER,
-    MODEL_CLIENT_WIRED,
-    MODEL_CLIENT_WIRELESS,
-    MODEL_NETWORK,
-    MODEL_PROFILE,
     SERVICE_SET_BLOCKED_APPS,
+    Model,
     ScanInterval,
     Timeout,
 )
@@ -174,6 +171,16 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
                                 network_name,
                             )
                             resources[network_id][conf].append(resource_id)
+                            if device_entry.model == Model.CLIENT and conf in (
+                                CONF_WIRED_CLIENTS,
+                                CONF_WIRELESS_CLIENTS,
+                            ):
+                                device_registry.async_update_device(
+                                    device_entry.id,
+                                    model=Model.CLIENT_WIRELESS
+                                    if conf == CONF_WIRELESS_CLIENTS
+                                    else Model.CLIENT_WIRED,
+                                )
 
             data[CONF_RESOURCES] = resources
             options[CONF_RESOURCES] = resources
@@ -280,7 +287,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                     all(
                         [
                             device_entry.model
-                            not in [MODEL_CLIENT_WIRED, MODEL_CLIENT_WIRELESS],
+                            not in [Model.CLIENT_WIRED, Model.CLIENT_WIRELESS],
                             all(
                                 bool(identifier not in conf_identifiers)
                                 for identifier in device_entry.identifiers
@@ -289,7 +296,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                     ),
                     all(
                         [
-                            device_entry.model == MODEL_CLIENT_WIRED,
+                            device_entry.model == Model.CLIENT_WIRED,
                             all(
                                 bool(identifier in conf_wired_client_identifiers)
                                 for identifier in device_entry.identifiers
@@ -299,7 +306,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                     ),
                     all(
                         [
-                            device_entry.model == MODEL_CLIENT_WIRED,
+                            device_entry.model == Model.CLIENT_WIRED,
                             all(
                                 bool(identifier not in conf_wired_client_identifiers)
                                 for identifier in device_entry.identifiers
@@ -309,7 +316,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                     ),
                     all(
                         [
-                            device_entry.model == MODEL_CLIENT_WIRELESS,
+                            device_entry.model == Model.CLIENT_WIRELESS,
                             all(
                                 bool(identifier in conf_wireless_client_identifiers)
                                 for identifier in device_entry.identifiers
@@ -320,7 +327,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                     ),
                     all(
                         [
-                            device_entry.model == MODEL_CLIENT_WIRELESS,
+                            device_entry.model == Model.CLIENT_WIRELESS,
                             all(
                                 bool(identifier not in conf_wireless_client_identifiers)
                                 for identifier in device_entry.identifiers
@@ -348,17 +355,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                             unique_id[-1] in ACTIVITIES_PREMIUM,
                             any(
                                 [
-                                    device_entry.model == MODEL_NETWORK
+                                    device_entry.model == Model.NETWORK
                                     and unique_id[-1]
                                     not in activity.get(CONF_ACTIVITY_NETWORK, []),
                                     MANUFACTURER in device_entry.model
                                     and unique_id[-1]
                                     not in activity.get(CONF_ACTIVITY_EEROS, []),
-                                    device_entry.model == MODEL_PROFILE
+                                    device_entry.model == Model.PROFILE
                                     and unique_id[-1]
                                     not in activity.get(CONF_ACTIVITY_PROFILES, []),
                                     device_entry.model
-                                    in [MODEL_CLIENT_WIRED, MODEL_CLIENT_WIRELESS]
+                                    in [Model.CLIENT_WIRED, Model.CLIENT_WIRELESS]
                                     and unique_id[-1]
                                     not in activity.get(CONF_ACTIVITY_CLIENTS, []),
                                 ]
@@ -418,18 +425,23 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         """
         try:
             async with timeout(conf_timeout):
-                return await hass.async_add_executor_job(api.update, conf_update)
-        except EeroException as error:
-            raise UpdateFailed("Error communicating with API") from error
+                account = await hass.async_add_executor_job(api.update, conf_update)
+            # The API may return its initial empty account after swallowing an error.
+            if account is None or (conf_networks and not account.networks):
+                raise UpdateFailed("Eero network data is not ready")
+            return account
+        except EeroException:
+            raise UpdateFailed("Error communicating with API") from None
 
     coordinator = DataUpdateCoordinator(
         hass=hass,
+        config_entry=config_entry,
         logger=_LOGGER,
         name=f"Eero ({data[CONF_NAME]})",
         update_method=async_update_data,
         update_interval=timedelta(seconds=conf_scan_interval),
     )
-    await coordinator.async_refresh()
+    await coordinator.async_config_entry_first_refresh()
 
     for network in coordinator.data.networks:
         if conf_miscellaneous_network := conf_miscellaneous.get(network.id):
@@ -514,7 +526,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                 identifiers={generate_device_identifier(network.id)},
                 manufacturer=MANUFACTURER,
                 name=network.name,
-                model=MODEL_NETWORK,
+                model=Model.NETWORK,
             )
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)

@@ -22,11 +22,7 @@ from .const import (
     CONF_PREFIX_NETWORK_NAME,
     CONF_SUFFIX_CONNECTION_TYPE,
     MANUFACTURER,
-    MODEL_BACKUP_NETWORK,
-    MODEL_CLIENT_WIRED,
-    MODEL_CLIENT_WIRELESS,
-    MODEL_NETWORK,
-    MODEL_PROFILE,
+    Model,
 )
 from .util import generate_device_identifier
 
@@ -97,7 +93,7 @@ class EeroEntity(CoordinatorEntity[EeroDataUpdateCoordinator]):
                     entry_type=dr.DeviceEntryType.SERVICE,
                     identifiers={generate_device_identifier(self.resource.id)},
                     manufacturer=MANUFACTURER,
-                    model=MODEL_NETWORK,
+                    model=Model.NETWORK,
                     name=self.resource.name,
                 )
 
@@ -108,6 +104,7 @@ class EeroEntity(CoordinatorEntity[EeroDataUpdateCoordinator]):
                 suggested_area,
                 sw_version,
                 hw_version,
+                connections,
             ) = (
                 None,
                 None,
@@ -115,21 +112,22 @@ class EeroEntity(CoordinatorEntity[EeroDataUpdateCoordinator]):
                 None,
                 None,
                 None,
+                set(),
             )
 
             if isinstance(self.resource, (EeroBackupNetwork, EeroProfile)):
                 entry_type = dr.DeviceEntryType.SERVICE
                 model = (
-                    MODEL_BACKUP_NETWORK
+                    Model.BACKUP_NETWORK
                     if isinstance(self.resource, EeroBackupNetwork)
-                    else MODEL_PROFILE
+                    else Model.PROFILE
                 )
 
             if isinstance(self.resource, EeroClient):
                 model = (
-                    MODEL_CLIENT_WIRELESS
+                    Model.CLIENT_WIRELESS
                     if self.resource.wireless
-                    else MODEL_CLIENT_WIRED
+                    else Model.CLIENT_WIRED
                 )
                 if self.suffix_connection_type:
                     name = self.resource.name_connection_type
@@ -140,10 +138,17 @@ class EeroEntity(CoordinatorEntity[EeroDataUpdateCoordinator]):
                 sw_version = self.resource.os_version
                 hw_version = self.resource.model_number
 
+            if (
+                isinstance(self.resource, (EeroClient, EeroDevice, EeroDeviceBeacon))
+                and self.resource.mac_address
+            ):
+                connections = {(dr.CONNECTION_NETWORK_MAC, self.resource.mac_address)}
+
             if self.prefix_network_name:
                 name = f"{self.network.name} {name}"
 
             return dr.DeviceInfo(
+                connections=connections,
                 entry_type=entry_type,
                 hw_version=hw_version,
                 identifiers={generate_device_identifier(self.resource.id)},

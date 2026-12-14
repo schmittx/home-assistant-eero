@@ -1,8 +1,48 @@
 """Constants used by the Eero integration."""
 
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 
 from .api.const import Activity
+
+
+class ConsiderHome(IntEnum):
+    """Consider home."""
+
+    DEFAULT = 0
+    MAX = 30
+    MIN = 0
+    STEP = 1
+
+
+class Model(StrEnum):
+    """Model."""
+
+    BACKUP_NETWORK = "Backup Network"
+    CLIENT = "Client"
+    CLIENT_WIRED = "Client (Wired)"
+    CLIENT_WIRELESS = "Client (Wireless)"
+    EERO = "eero"
+    NETWORK = "Network"
+    PROFILE = "Profile"
+
+
+class ScanInterval(IntEnum):
+    """Scan interval."""
+
+    DEFAULT = 120
+    MAX = 600
+    MIN = 30
+    STEP = 30
+
+
+class Timeout(IntEnum):
+    """Timeout."""
+
+    DEFAULT = 30
+    MAX = 60
+    MIN = 10
+    STEP = 5
+
 
 ACTIVITIES_DEFAULT = [
     Activity.DATA_USAGE_WEEK,
@@ -31,7 +71,11 @@ ACTIVITIES_DATA_USAGE_PREMIUM = [
     Activity.DATA_USAGE_MONTH,
 ]
 
+ATTR_BAND = "band"
+ATTR_BANDWIDTH_RECEIVE = "bandwidth_receive"
+ATTR_BANDWIDTH_TRANSMIT = "bandwidth_transmit"
 ATTR_BLOCKED_APPS = "blocked_apps"
+ATTR_CHANNEL = "channel"
 ATTR_TARGET_NETWORK = "target_network"
 ATTR_TARGET_PROFILE = "target_profile"
 
@@ -65,13 +109,6 @@ DOMAIN = "eero"
 
 MANUFACTURER = "eero"
 
-MODEL_BACKUP_NETWORK = "Backup Network"
-MODEL_CLIENT_WIRED = "Client (Wired)"
-MODEL_CLIENT_WIRELESS = "Client (Wireless)"
-MODEL_EERO = "eero"
-MODEL_NETWORK = "Network"
-MODEL_PROFILE = "Profile"
-
 RELEASE_URL = (
     "https://support.eero.com/hc/en-us/articles/209636523-eero-Software-Release-Notes"
 )
@@ -96,30 +133,3 @@ DEFAULT_SHOW_EERO_LOGO: bool = False
 DEFAULT_SUFFIX_CONNECTION_TYPE: bool = True
 DEFAULT_WIRED_CLIENTS_FILTER: str = CONF_FILTER_INCLUDE
 DEFAULT_WIRELESS_CLIENTS_FILTER: str = CONF_FILTER_INCLUDE
-
-
-class ConsiderHome(IntEnum):
-    """Consider home."""
-
-    DEFAULT = 0
-    MAX = 30
-    MIN = 0
-    STEP = 1
-
-
-class ScanInterval(IntEnum):
-    """Scan interval."""
-
-    DEFAULT = 120
-    MAX = 600
-    MIN = 30
-    STEP = 30
-
-
-class Timeout(IntEnum):
-    """Timeout."""
-
-    DEFAULT = 30
-    MAX = 60
-    MIN = 10
-    STEP = 5

@@ -74,6 +74,11 @@ class EeroDevice(EeroResource):
         return (None, None)
 
     @property
+    def ip_address(self) -> str | None:
+        """LAN IP address."""
+        return self.data.get("ip_address")
+
+    @property
     def is_gateway(self) -> bool | None:
         """Is gateway."""
         return self.data.get("gateway")

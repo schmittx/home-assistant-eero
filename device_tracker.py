@@ -23,6 +23,10 @@ from . import EeroDataUpdateCoordinator
 from .api.client import EeroClient
 from .api.profile import EeroProfile
 from .const import (
+    ATTR_BAND,
+    ATTR_BANDWIDTH_RECEIVE,
+    ATTR_BANDWIDTH_TRANSMIT,
+    ATTR_CHANNEL,
     CONF_CONSIDER_HOME,
     CONF_MISCELLANEOUS,
     CONF_NETWORKS,
@@ -157,14 +161,14 @@ class EeroDeviceTrackerEntity(EeroEntity):
     def ip_address(self) -> str | None:
         """Return the primary ip address of the device."""
         if isinstance(self.resource, EeroClient):
-            return self.resource.ip
+            return self.resource.ip_address
         return None
 
     @property
     def mac_address(self) -> str | None:
         """Return the mac address of the device."""
         if isinstance(self.resource, EeroClient):
-            return self.resource.mac
+            return self.resource.mac_address
         return None
 
     @property
@@ -208,4 +212,14 @@ class EeroDeviceTrackerEntity(EeroEntity):
             if manufacturer := self.resource.manufacturer:
                 attrs[ATTR_MANUFACTURER] = manufacturer
             attrs["network_name"] = self.network.name
+            if self.resource.wireless:
+                frequency, frequency_unit = self.resource.interface_frequency
+                if frequency and frequency_unit:
+                    attrs[ATTR_BAND] = f"{frequency} {frequency_unit}"
+                if channel_width_rx := self.resource.channel_width_rx:
+                    attrs[ATTR_BANDWIDTH_RECEIVE] = channel_width_rx
+                if channel_width_tx := self.resource.channel_width_tx:
+                    attrs[ATTR_BANDWIDTH_TRANSMIT] = channel_width_tx
+                if self.resource.channel is not None:
+                    attrs[ATTR_CHANNEL] = self.resource.channel
         return attrs

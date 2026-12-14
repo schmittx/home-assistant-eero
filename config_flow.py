@@ -230,7 +230,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_WIRED_CLIENTS: [
                             client.id
                             for client in network.clients
-                            if client.name_mac in user_input[CONF_WIRED_CLIENTS]
+                            if client.name_mac_address in user_input[CONF_WIRED_CLIENTS]
                         ],
                         CONF_WIRED_CLIENTS_FILTER: user_input[
                             CONF_WIRED_CLIENTS_FILTER
@@ -238,7 +238,8 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_WIRELESS_CLIENTS: [
                             client.id
                             for client in network.clients
-                            if client.name_mac in user_input[CONF_WIRELESS_CLIENTS]
+                            if client.name_mac_address
+                            in user_input[CONF_WIRELESS_CLIENTS]
                         ],
                         CONF_WIRELESS_CLIENTS_FILTER: user_input[
                             CONF_WIRELESS_CLIENTS_FILTER
@@ -260,14 +261,14 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     profile.name for profile in network.profiles if profile.name
                 ]
                 wired_client_names = [
-                    client.name_mac
+                    client.name_mac_address
                     for client in network.clients
-                    if not client.wireless and client.name_mac
+                    if not client.wireless and client.name_mac_address
                 ]
                 wireless_client_names = [
-                    client.name_mac
+                    client.name_mac_address
                     for client in network.clients
-                    if client.wireless and client.name_mac
+                    if client.wireless and client.name_mac_address
                 ]
                 schema = {
                     probatio.Optional(CONF_EEROS, default=eero_names): SelectSelector(
@@ -650,7 +651,7 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                         CONF_WIRED_CLIENTS: [
                             client.id
                             for client in network.clients
-                            if client.name_mac in user_input[CONF_WIRED_CLIENTS]
+                            if client.name_mac_address in user_input[CONF_WIRED_CLIENTS]
                         ],
                         CONF_WIRED_CLIENTS_FILTER: user_input[
                             CONF_WIRED_CLIENTS_FILTER
@@ -658,7 +659,8 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                         CONF_WIRELESS_CLIENTS: [
                             client.id
                             for client in network.clients
-                            if client.name_mac in user_input[CONF_WIRELESS_CLIENTS]
+                            if client.name_mac_address
+                            in user_input[CONF_WIRELESS_CLIENTS]
                         ],
                         CONF_WIRELESS_CLIENTS_FILTER: user_input[
                             CONF_WIRELESS_CLIENTS_FILTER
@@ -694,12 +696,14 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 profile_names = [profile.name for profile in network.profiles]
 
                 conf_wired_clients = [
-                    client.name_mac
+                    client.name_mac_address
                     for client in network.clients
                     if client.id in conf_resources.get(CONF_WIRED_CLIENTS, [])
                 ]
                 wired_client_names = [
-                    client.name_mac for client in network.clients if not client.wireless
+                    client.name_mac_address
+                    for client in network.clients
+                    if not client.wireless
                 ]
 
                 conf_wired_clients_filter = conf_resources.get(
@@ -707,12 +711,14 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
                 conf_wireless_clients = [
-                    client.name_mac
+                    client.name_mac_address
                     for client in network.clients
                     if client.id in conf_resources.get(CONF_WIRELESS_CLIENTS, [])
                 ]
                 wireless_client_names = [
-                    client.name_mac for client in network.clients if client.wireless
+                    client.name_mac_address
+                    for client in network.clients
+                    if client.wireless
                 ]
 
                 conf_wireless_clients_filter = conf_resources.get(

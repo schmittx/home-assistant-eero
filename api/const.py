@@ -24,9 +24,6 @@ class Activity(StrEnum):
     INSPECTED_MONTH = "inspected_month"
 
 
-API_ENDPOINT = "https://api-user.e2ro.com"
-
-
 class Cadence(StrEnum):
     """Cadence."""
 
@@ -90,54 +87,6 @@ class DeviceType(StrEnum):
     WATCH = "watch"
 
 
-DEVICE_CATEGORY_TYPE_MAP = {
-    DeviceType.DESKTOP_COMPUTER: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.E_READER: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.HARD_DRIVE: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.LAPTOP_COMPUTER: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.PHONE: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.PRINTER: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.TABLET: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.WATCH: DeviceCategory.COMPUTERS_PERSONAL,
-    DeviceType.AUDIO: DeviceCategory.ENTERTAINMENT,
-    DeviceType.CABLE_BOX: DeviceCategory.ENTERTAINMENT,
-    DeviceType.GAME_CONSOLE: DeviceCategory.ENTERTAINMENT,
-    DeviceType.MEDIA_STREAMER: DeviceCategory.ENTERTAINMENT,
-    DeviceType.REMOTE: DeviceCategory.ENTERTAINMENT,
-    DeviceType.TELEVISION: DeviceCategory.ENTERTAINMENT,
-    DeviceType.AIR_CONDITIONER: DeviceCategory.HOME,
-    DeviceType.AIR_PURIFIER: DeviceCategory.HOME,
-    DeviceType.ALARM_SYSTEM: DeviceCategory.HOME,
-    DeviceType.BED: DeviceCategory.HOME,
-    DeviceType.CAR: DeviceCategory.HOME,
-    DeviceType.COFFEE_MAKER: DeviceCategory.HOME,
-    DeviceType.DIGITAL_ASSISTANT: DeviceCategory.HOME,
-    DeviceType.DOOR_BELL: DeviceCategory.HOME,
-    DeviceType.DOOR_LOCK: DeviceCategory.HOME,
-    DeviceType.EXERCISE_BIKE: DeviceCategory.HOME,
-    DeviceType.FAN: DeviceCategory.HOME,
-    DeviceType.GARAGE_DOOR: DeviceCategory.HOME,
-    DeviceType.HUB: DeviceCategory.HOME,
-    DeviceType.LIGHT: DeviceCategory.HOME,
-    DeviceType.OVEN: DeviceCategory.HOME,
-    DeviceType.PET_DEVICE: DeviceCategory.HOME,
-    DeviceType.PLUG: DeviceCategory.HOME,
-    DeviceType.REFRIGERATOR: DeviceCategory.HOME,
-    DeviceType.SCALE: DeviceCategory.HOME,
-    DeviceType.SECURITY_CAMERA: DeviceCategory.HOME,
-    DeviceType.SMOKE_DETECTOR: DeviceCategory.HOME,
-    DeviceType.SPRINKLER: DeviceCategory.HOME,
-    DeviceType.THERMOSTAT: DeviceCategory.HOME,
-    DeviceType.TOASTER: DeviceCategory.HOME,
-    DeviceType.VACUUM: DeviceCategory.HOME,
-    DeviceType.WASHER_DRYER: DeviceCategory.HOME,
-    DeviceType.NETWORK_EQUIPMENT: DeviceCategory.OTHER,
-    DeviceType.GENERIC: DeviceCategory.OTHER,
-}
-
-EERO_LOGO_ICON = Path(__file__).parent / "images" / "logo_icon_white_background.png"
-
-
 class InsightType(StrEnum):
     """Insight type."""
 
@@ -146,18 +95,12 @@ class InsightType(StrEnum):
     INSPECTED = "inspected"
 
 
-MODEL_BEACON = "eero Beacon"
-
-
 class Period(StrEnum):
     """Period."""
 
     DAY = "day"
     MONTH = "month"
     WEEK = "week"
-
-
-RESOURCE_MAP = {"clients": "devices"}
 
 
 class State(StrEnum):
@@ -174,7 +117,15 @@ class State(StrEnum):
     TRIALING = "trialing"
 
 
-URL_ACCOUNT = "/2.2/account"
+class AppCategory(StrEnum):
+    """App category."""
+
+    ADULT = "adult"
+    CHAT_MESSAGING = "chat_messaging"
+    GAMES = "games"
+    SHOPPING = "shopping"
+    SOCIAL_MEDIA = "social_media"
+    STREAMING = "streaming"
 
 
 ACTIVITY_MAP = {
@@ -240,6 +191,57 @@ ACTIVITY_MAP = {
     ],
 }
 
+API_ENDPOINT = "https://api-user.e2ro.com"
+
+DEVICE_CATEGORY_TYPE_MAP = {
+    DeviceType.DESKTOP_COMPUTER: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.E_READER: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.HARD_DRIVE: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.LAPTOP_COMPUTER: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.PHONE: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.PRINTER: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.TABLET: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.WATCH: DeviceCategory.COMPUTERS_PERSONAL,
+    DeviceType.AUDIO: DeviceCategory.ENTERTAINMENT,
+    DeviceType.CABLE_BOX: DeviceCategory.ENTERTAINMENT,
+    DeviceType.GAME_CONSOLE: DeviceCategory.ENTERTAINMENT,
+    DeviceType.MEDIA_STREAMER: DeviceCategory.ENTERTAINMENT,
+    DeviceType.REMOTE: DeviceCategory.ENTERTAINMENT,
+    DeviceType.TELEVISION: DeviceCategory.ENTERTAINMENT,
+    DeviceType.AIR_CONDITIONER: DeviceCategory.HOME,
+    DeviceType.AIR_PURIFIER: DeviceCategory.HOME,
+    DeviceType.ALARM_SYSTEM: DeviceCategory.HOME,
+    DeviceType.BED: DeviceCategory.HOME,
+    DeviceType.CAR: DeviceCategory.HOME,
+    DeviceType.COFFEE_MAKER: DeviceCategory.HOME,
+    DeviceType.DIGITAL_ASSISTANT: DeviceCategory.HOME,
+    DeviceType.DOOR_BELL: DeviceCategory.HOME,
+    DeviceType.DOOR_LOCK: DeviceCategory.HOME,
+    DeviceType.EXERCISE_BIKE: DeviceCategory.HOME,
+    DeviceType.FAN: DeviceCategory.HOME,
+    DeviceType.GARAGE_DOOR: DeviceCategory.HOME,
+    DeviceType.HUB: DeviceCategory.HOME,
+    DeviceType.LIGHT: DeviceCategory.HOME,
+    DeviceType.OVEN: DeviceCategory.HOME,
+    DeviceType.PET_DEVICE: DeviceCategory.HOME,
+    DeviceType.PLUG: DeviceCategory.HOME,
+    DeviceType.REFRIGERATOR: DeviceCategory.HOME,
+    DeviceType.SCALE: DeviceCategory.HOME,
+    DeviceType.SECURITY_CAMERA: DeviceCategory.HOME,
+    DeviceType.SMOKE_DETECTOR: DeviceCategory.HOME,
+    DeviceType.SPRINKLER: DeviceCategory.HOME,
+    DeviceType.THERMOSTAT: DeviceCategory.HOME,
+    DeviceType.TOASTER: DeviceCategory.HOME,
+    DeviceType.VACUUM: DeviceCategory.HOME,
+    DeviceType.WASHER_DRYER: DeviceCategory.HOME,
+    DeviceType.NETWORK_EQUIPMENT: DeviceCategory.OTHER,
+    DeviceType.GENERIC: DeviceCategory.OTHER,
+}
+
+EERO_LOGO_ICON = Path(__file__).parent / "images" / "logo_icon_white_background.png"
+
+MODEL_BEACON = "eero Beacon"
+
 PREFERRED_UPDATE_HOUR_MAP = {
     "12am_1am": 0,
     "1am_2am": 1,
@@ -267,17 +269,7 @@ PREFERRED_UPDATE_HOUR_MAP = {
     "11pm_12am": 23,
 }
 
-
-class AppCategory(StrEnum):
-    """App category."""
-
-    ADULT = "adult"
-    CHAT_MESSAGING = "chat_messaging"
-    GAMES = "games"
-    SHOPPING = "shopping"
-    SOCIAL_MEDIA = "social_media"
-    STREAMING = "streaming"
-
+RESOURCE_MAP = {"clients": "devices"}
 
 SUPPORTED_APPS = {
     "activision_blizzard": [AppCategory.GAMES],
@@ -357,3 +349,5 @@ SUPPORTED_APPS = {
     "youtube": [AppCategory.STREAMING],
     "zoom_video": [AppCategory.CHAT_MESSAGING],
 }
+
+URL_ACCOUNT = "/2.2/account"

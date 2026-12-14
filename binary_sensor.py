@@ -16,6 +16,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.client import EeroClient
 from .const import (
+    ATTR_BAND,
+    ATTR_BANDWIDTH_RECEIVE,
+    ATTR_BANDWIDTH_TRANSMIT,
+    ATTR_CHANNEL,
     CONF_BACKUP_NETWORKS,
     CONF_EEROS,
     CONF_MISCELLANEOUS,
@@ -52,12 +56,12 @@ BINARY_SENSOR_DESCRIPTIONS: list[EeroBinarySensorEntityDescription] = [
         name="Connected",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         extra_attrs_wireless_only={
-            "bandwidth_receive": lambda resource: resource.channel_width_rx,
-            "bandwidth_transmit": lambda resource: resource.channel_width_tx,
-            "channel": lambda resource: resource.channel,
-            "operating_band": lambda resource: (
+            ATTR_BAND: lambda resource: (
                 f"{resource.interface_frequency[0]} {resource.interface_frequency[1]}"
             ),
+            ATTR_BANDWIDTH_RECEIVE: lambda resource: resource.channel_width_rx,
+            ATTR_BANDWIDTH_TRANSMIT: lambda resource: resource.channel_width_tx,
+            ATTR_CHANNEL: lambda resource: resource.channel,
         },
     ),
 ]
@@ -213,5 +217,7 @@ class EeroBinarySensorEntity(EeroEntity, BinarySensorEntity):
                     key,
                     func,
                 ) in self.entity_description.extra_attrs_wireless_only.items():
-                    attrs[key] = func(self.resource)
+                    data = func(self.resource)
+                    if data is not None:
+                        attrs[key] = data
         return attrs

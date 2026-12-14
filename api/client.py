@@ -216,8 +216,8 @@ class EeroClient(EeroResource):
         )
 
     @property
-    def ip(self) -> str | None:
-        """IP."""
+    def ip_address(self) -> str | None:
+        """IP address."""
         return self.data.get("ip")
 
     @property
@@ -238,8 +238,8 @@ class EeroClient(EeroResource):
         return None
 
     @property
-    def mac(self) -> str | None:
-        """MAC."""
+    def mac_address(self) -> str | None:
+        """MAC address."""
         return self.data.get("mac")
 
     @property
@@ -254,7 +254,7 @@ class EeroClient(EeroResource):
             return self.nickname
         if self.hostname:
             return self.hostname
-        return self.mac
+        return self.mac_address
 
     @property
     def name_connection_type(self) -> str | None:
@@ -264,9 +264,9 @@ class EeroClient(EeroResource):
         return f"{self.name} (Unknown)"
 
     @property
-    def name_mac(self) -> str | None:
-        """Name MAC."""
-        return f"{self.name} ({self.mac})"
+    def name_mac_address(self) -> str | None:
+        """Name MAC address."""
+        return f"{self.name} ({self.mac_address})"
 
     @property
     def nickname(self) -> str | None:
@@ -284,7 +284,7 @@ class EeroClient(EeroResource):
             return
         self.api.call(
             method=HTTPMethod.PUT,
-            url=f"/2.3/networks/{self.network.id}/devices/{self.mac}",
+            url=f"/2.3/networks/{self.network.id}/devices/{self.mac_address}",
             json={"paused": value},
         )
 
@@ -299,7 +299,7 @@ class EeroClient(EeroResource):
             return
         self.api.call(
             method=HTTPMethod.PUT,
-            url=f"/2.3/networks/{self.network.id}/devices/{self.mac}",
+            url=f"/2.3/networks/{self.network.id}/devices/{self.mac_address}",
             json={"secondary_wan_deny_access": bool(not value)},
         )
 
@@ -312,6 +312,11 @@ class EeroClient(EeroResource):
                 signal.split()[1],
             )
         return (None, None)
+
+    @property
+    def signal_bars(self) -> int | None:
+        """Signal bars."""
+        return self.data.get("connectivity", {}).get("score_bars")
 
     @property
     def source_location(self) -> str | None:
