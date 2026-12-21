@@ -32,6 +32,7 @@ from .const import (
     CONF_ACTIVITY_EEROS,
     CONF_ACTIVITY_NETWORK,
     CONF_ACTIVITY_PROFILES,
+    CONF_AMAZON_CALLBACK,
     CONF_BACKUP_NETWORKS,
     CONF_CODE,
     CONF_CONSIDER_HOME,
@@ -80,6 +81,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.index = 0
         self.response = None
         self.user_input = {}
+        self._amazon_login_url: str | None = None
 
     @property
     def config_title(self) -> str:
@@ -87,7 +89,14 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return f"{self.user_input[CONF_NAME]} ({self.user_input[CONF_LOGIN]})"
 
     async def async_step_user(self, user_input=None):
-        """Async step user."""
+        """Show login method menu."""
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=["login_otp", "login_amazon"],
+        )
+
+    async def async_step_login_otp(self, user_input=None):
+        """Login using eero email/SMS OTP."""
         errors = {}
 
         if user_input:
@@ -111,7 +120,7 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         conf_login = user_input[CONF_LOGIN] if user_input else None
 
         return self.async_show_form(
-            step_id="user",
+            step_id="login_otp",
             data_schema=probatio.Schema(
                 {
                     probatio.Required(CONF_LOGIN, default=conf_login): TextSelector(
@@ -121,6 +130,61 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
+            errors=errors,
+        )
+
+    async def async_step_login_amazon(self, user_input=None):
+        """Login using Amazon OpenID + OAuth2 PKCE."""
+        errors = {}
+
+        if self._amazon_login_url is None:
+            oauth_info = self.api.generate_amazon_oauth_url()
+            self._amazon_login_url = oauth_info["login_url"]
+
+        if user_input:
+            try:
+                account = await self.hass.async_add_executor_job(
+                    self.api.login_amazon_exchange,
+                    user_input[CONF_AMAZON_CALLBACK],
+                )
+            except EeroException as exception:
+                _LOGGER.error(
+                    "Amazon OAuth failed (status=%s, error=%s, msg=%s)",
+                    exception.code,
+                    exception.error,
+                    exception.message,
+                )
+                errors["base"] = "amazon_login_failed"
+            else:
+                unique_id = account.get("log_id")
+                await self.async_set_unique_id(unique_id.lower() if unique_id else None)
+                self._abort_if_unique_id_configured()
+                raw_email = account.get("email")
+                email_val = (
+                    raw_email.get("value") if isinstance(raw_email, dict) else raw_email
+                )
+                raw_phone = account.get("phone")
+                phone_val = (
+                    raw_phone.get("value") if isinstance(raw_phone, dict) else raw_phone
+                )
+                self.user_input[CONF_LOGIN] = email_val or phone_val or "Amazon"
+                self.user_input[CONF_NAME] = account.get("name") or "eero"
+                self.user_input[CONF_USER_TOKEN] = self.api.user_token
+                self.response = await self.hass.async_add_executor_job(self.api.update)
+                return await self.async_step_networks()
+
+        return self.async_show_form(
+            step_id="login_amazon",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_AMAZON_CALLBACK): TextSelector(
+                        TextSelectorConfig(
+                            type=TextSelectorType.TEXT,
+                        )
+                    ),
+                }
+            ),
+            description_placeholders={"login_url": self._amazon_login_url},
             errors=errors,
         )
 
