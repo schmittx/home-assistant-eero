@@ -66,20 +66,51 @@ class EeroEntity(CoordinatorEntity[EeroDataUpdateCoordinator]):
         self.prefix_network_name = miscellaneous[CONF_PREFIX_NETWORK_NAME]
         self.suffix_connection_type = miscellaneous[CONF_SUFFIX_CONNECTION_TYPE]
         self._attr_unique_id = self._generate_unique_id()
+        self._last_seen: tuple[type[EeroResource], dict[str, Any]] | None = None
+        self._find_resource()
 
     @property
     def network(self) -> EeroNetwork | None:
-        """Return the state attributes."""
-        networks = {network.id: network for network in self.coordinator.data.networks}
-        return networks.get(self.network_id)
+        """Return this entity's network from the latest update."""
+        index = self.coordinator.data.resource_index
+        return index.get(self.network_id, (None, {}))[0]
+
+    def _find_resource(self) -> EeroResource | None:
+        """Return this entity's resource from the latest update, or None if gone.
+
+        A resource found is remembered by its class and its own data, which
+        keeps no update in memory, so it can be rebuilt if it leaves the list.
+        """
+        index = self.coordinator.data.resource_index
+        network, resources = index.get(self.network_id, (None, {}))
+        if network is None or not self.resource_id:
+            resource = network
+        else:
+            resource = resources.get(self.resource_id)
+        if resource is not None:
+            self._last_seen = (type(resource), resource.data)
+        return resource
 
     @property
     def resource(self) -> EeroResource | None:
-        """Return the state attributes."""
-        if self.network:
-            resources = {resource.id: resource for resource in self.network.resources}
-            return resources.get(self.resource_id, self.network)
-        return None
+        """Return this entity's resource.
+
+        A resource that leaves the API response (a client eero no longer lists,
+        or one whose private MAC address rotated) is rebuilt from its last known
+        data on the current network, so the properties Home Assistant reads
+        while the entity is unavailable (such as a sensor's unit) still resolve.
+        """
+        if (resource := self._find_resource()) is not None:
+            return resource
+        if self._last_seen is None or (network := self.network) is None:
+            return None
+        resource_class, data = self._last_seen
+        return resource_class(network.api, network, data)
+
+    @property
+    def available(self) -> bool:
+        """Return True if the last update succeeded and still lists the resource."""
+        return super().available and self._find_resource() is not None
 
     @property
     def device_info(self) -> dr.DeviceInfo | None:
