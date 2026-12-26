@@ -104,21 +104,24 @@ class EeroAPI:
         async with aiofiles.open(EERO_LOGO_ICON, "rb") as file:
             self.default_qr_code = await file.read()
 
-    def get_release_notes(self, url: str) -> dict[str, Any] | None:
-        """Get release notes."""
-        if url:
-            response = self.timeout(lambda: self.session.get(url=url))
-            if not response.ok:
-                raise EeroException(
-                    code=response.status_code,
-                    error=response.reason,
-                    message=f"Unable to get release notes from URL: {url}",
-                    payload=response.text,
+    def get_release_notes(self, url: str) -> dict[str, Any]:
+        """Get release notes, using English if the local language is missing."""
+        if not url:
+            return {}
+        english_url = f"{url.rsplit('_', 1)[0]}_en.json"
+        for notes_url in dict.fromkeys((url, english_url)):
+            try:
+                response = self.session.get(url=notes_url, timeout=10)
+                if response.ok:
+                    text = self.decode_json(response)
+                    self.save_response(response=text, name="release_notes")
+                    return text
+                _LOGGER.debug(
+                    "Release notes returned %s: %s", response.status_code, notes_url
                 )
-            text = self.decode_json(response)
-            self.save_response(response=text, name="release_notes")
-            return text
-        return None
+            except (EeroException, requests.exceptions.RequestException) as error:
+                _LOGGER.debug("Release notes failed: %s (%s)", notes_url, error)
+        return {}
 
     def login(self, login: str | int) -> dict[str, Any] | None:
         """Login."""
