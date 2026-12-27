@@ -451,12 +451,14 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             _LOGGER,
             config_entry=config_entry,
             name=f"Eero ping ({resource_id})",
-            update_interval=timedelta(seconds=ping_interval),
+            update_interval=timedelta(seconds=int(ping_interval)),
         )
         self.eero_coordinator = eero_coordinator
         self.network_id = network_id
         self.resource_id = resource_id
-        self.ping_count = ping_count
+        # NumberSelector values are stored as floats (e.g. 3.0); async_ping
+        # requires an int count.
+        self.ping_count = int(ping_count)
         self._host: str | None = None
         # Seed the last-known address from the current (possibly stale)
         # eero data so the first refresh can ping without a fresh API poll.
@@ -597,12 +599,18 @@ async def async_setup_entry(
     """Set up an Eero sensor entity based on a config entry."""
     entry = hass.data[EERO_DOMAIN][config_entry.entry_id]
     coordinator = entry[DATA_COORDINATOR]
-    ping_interval = config_entry.options.get(
-        CONF_PING_INTERVAL,
-        config_entry.data.get(CONF_PING_INTERVAL, PingInterval.DEFAULT),
+    # NumberSelector stores these as floats (e.g. 30.0 / 3.0); normalize
+    # to ints before they reach timedelta / async_ping.
+    ping_interval = int(
+        config_entry.options.get(
+            CONF_PING_INTERVAL,
+            config_entry.data.get(CONF_PING_INTERVAL, PingInterval.DEFAULT),
+        )
     )
-    ping_count = config_entry.options.get(
-        CONF_PING_COUNT, config_entry.data.get(CONF_PING_COUNT, PingCount.DEFAULT)
+    ping_count = int(
+        config_entry.options.get(
+            CONF_PING_COUNT, config_entry.data.get(CONF_PING_COUNT, PingCount.DEFAULT)
+        )
     )
     entities: list[EeroSensorEntity] = []
     ping_entities: list[EeroPingSensorEntity] = []
