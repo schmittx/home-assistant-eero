@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import inspect
 import logging
 import os
 import re
@@ -35,6 +36,14 @@ try:
 except Exception:  # pragma: no cover - older HA without ping helpers
     ICMP_TIMEOUT = 2
     async_ping = None  # type: ignore[assignment]
+
+try:
+    _CORE_PING_ACCEPTS_PRIVILEGED = (
+        async_ping is not None
+        and "privileged" in inspect.signature(async_ping).parameters
+    )
+except (TypeError, ValueError):  # pragma: no cover - signature introspection failed
+    _CORE_PING_ACCEPTS_PRIVILEGED = False
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -401,17 +410,35 @@ def _system_ping(host: str, count: int) -> dict[str, Any] | None:
     return data
 
 
+def _core_ping_privileged() -> bool:
+    """Return whether raw ICMP sockets are available (root on POSIX)."""
+    geteuid = getattr(os, "geteuid", None)
+    return bool(geteuid and geteuid() == 0)
+
+
+async def _async_core_ping(host: str, count: int) -> Any:
+    """Call the core ping helper, passing ``privileged`` when it accepts it."""
+    kwargs: dict[str, Any] = {"count": count, "timeout": ICMP_TIMEOUT}
+    if _CORE_PING_ACCEPTS_PRIVILEGED:
+        kwargs["privileged"] = _core_ping_privileged()
+    return await async_ping(host, **kwargs)
+
+
 class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
     """Shared ping polling for one Eero device.
 
     Reads the device's most recent IP address from the Eero coordinator on
-    every poll, so a changed address is picked up automatically. Returns
-    None (no ping attempted) when the device has no IP address yet.
+    every poll, so a changed address is picked up automatically. The last
+    known address is cached and kept pinging even when the eero cloud API
+    stops refreshing (e.g. expired credentials), so pinging only needs the
+    last known IP. Returns None (no ping attempted) only when no address
+    has ever been seen.
     """
 
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         eero_coordinator: Any,
         network_id: str,
         resource_id: str,
@@ -422,6 +449,7 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=f"Eero ping ({resource_id})",
             update_interval=timedelta(seconds=ping_interval),
         )
@@ -430,6 +458,10 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self.resource_id = resource_id
         self.ping_count = ping_count
         self._host: str | None = None
+        # Seed the last-known address from the current (possibly stale)
+        # eero data so the first refresh can ping without a fresh API poll.
+        if (device := self._resolve_device()) and device.ip_address:
+            self._host = device.ip_address
 
     @property
     def host(self) -> str | None:
@@ -447,28 +479,35 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         return None
 
     async def _async_update_data(self) -> dict[str, Any] | None:
-        device = self._resolve_device()
-        if not isinstance(device, EeroDevice) or not device.ip_address:
-            self._host = None
+        # Prefer the freshest address, but fall back to the last known one
+        # when the eero API data is missing or stale.
+        if (device := self._resolve_device()) and device.ip_address:
+            self._host = device.ip_address
+        if not self._host:
             return None
-        self._host = device.ip_address
+        host = self._host
         if async_ping is not None:
             try:
-                data = await async_ping(
-                    device.ip_address, count=self.ping_count, timeout=ICMP_TIMEOUT
-                )
-            except Exception:  # noqa: BLE001 - lookup/privilege errors: unavailable
-                _LOGGER.debug(
-                    "Ping failed for Eero device %s at %s",
+                data = await _async_core_ping(host, self.ping_count)
+            except Exception as err:  # noqa: BLE001 - ping errors: unavailable
+                _LOGGER.warning(
+                    "Ping failed for Eero device %s at %s: %s",
                     self.resource_id,
-                    device.ip_address,
+                    host,
+                    err,
                 )
                 return None
+            _LOGGER.debug(
+                "Ping %s: reachable=%s loss=%s",
+                host,
+                data.is_alive,
+                data.packet_loss * 100,
+            )
             if not data.is_alive:
                 # No replies is still a measurement: 100% loss (mirrors core ping).
                 return {
                     "loss": data.packet_loss * 100,
-                    "host": device.ip_address,
+                    "host": host,
                     "count": self.ping_count,
                     "packets_sent": data.packets_sent,
                     "packets_received": data.packets_received,
@@ -479,13 +518,13 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 "avg": data.avg_rtt,
                 "jitter": data.jitter,
                 "loss": data.packet_loss * 100,
-                "host": device.ip_address,
+                "host": host,
                 "count": self.ping_count,
                 "packets_sent": data.packets_sent,
                 "packets_received": data.packets_received,
             }
         return await self.hass.async_add_executor_job(
-            _system_ping, device.ip_address, self.ping_count
+            _system_ping, host, self.ping_count
         )
 
 
@@ -512,10 +551,24 @@ async def _acquire_ping_coordinator(
         registry[key][1] += 1
         return registry[key][0]
     coordinator = EeroPingCoordinator(
-        hass, eero_coordinator, network_id, resource_id, ping_interval, ping_count
+        hass,
+        config_entry,
+        eero_coordinator,
+        network_id,
+        resource_id,
+        ping_interval,
+        ping_count,
     )
     registry[key] = [coordinator, 1]
-    await coordinator.async_config_entry_first_refresh()
+    _LOGGER.info(
+        "Starting ping for Eero device %s (host: %s, every %s seconds, count %s)",
+        resource_id,
+        coordinator.host,
+        ping_interval,
+        ping_count,
+    )
+    # Plain refresh: a failed first ping must not abort adding the entity.
+    await coordinator.async_refresh()
     return coordinator
 
 
@@ -790,6 +843,11 @@ class EeroPingSensorEntity(EeroEntity, SensorEntity):
         """Start shared ping polling only when this sensor is enabled."""
         await super().async_added_to_hass()
         if not self.enabled or self.resource_id is None:
+            _LOGGER.debug(
+                "Ping sensor %s not starting ping polling (enabled: %s)",
+                self.entity_description.key,
+                self.enabled,
+            )
             return
         self._ping_coordinator = await _acquire_ping_coordinator(
             self.hass,
