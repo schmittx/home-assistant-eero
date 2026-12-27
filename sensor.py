@@ -6,8 +6,6 @@ from datetime import datetime, timedelta
 import inspect
 import logging
 import os
-import re
-import subprocess
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -30,17 +28,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-try:
-    # Reuse the core ping integration's icmplib-based implementation.
-    from homeassistant.components.ping.helpers import ICMP_TIMEOUT, async_ping
-except Exception:  # pragma: no cover - older HA without ping helpers
-    ICMP_TIMEOUT = 2
-    async_ping = None  # type: ignore[assignment]
+# Reuse the core ping integration's icmplib-based implementation. The
+# manifest declares `ping` as a dependency, so this must always be available.
+from homeassistant.components.ping.helpers import ICMP_TIMEOUT, async_ping
 
 try:
     _CORE_PING_ACCEPTS_PRIVILEGED = (
-        async_ping is not None
-        and "privileged" in inspect.signature(async_ping).parameters
+        "privileged" in inspect.signature(async_ping).parameters
     )
 except (TypeError, ValueError):  # pragma: no cover - signature introspection failed
     _CORE_PING_ACCEPTS_PRIVILEGED = False
@@ -381,35 +375,6 @@ PING_DESCRIPTIONS: list[EeroPingSensorEntityDescription] = [
 ]
 
 
-def _system_ping(host: str, count: int) -> dict[str, Any] | None:
-    """Ping using the system binary (fallback when core ping helpers are absent)."""
-    if os.name == "nt":
-        command = ["ping", "-n", str(count), "-w", "2000", host]
-    else:
-        command = ["ping", "-c", str(count), "-W", "2", host]
-    try:
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=ICMP_TIMEOUT * count + 5
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    output = result.stdout or ""
-    avg_match = (
-        re.search(r"Average\s*=\s*([\d.]+)ms", output)
-        or re.search(r"rtt min/avg/max/mdev\s*=\s*[\d.]+\/([\d.]+)\/", output)
-        or re.search(r"round-trip min/avg/max\s*=\s*[\d.]+\/([\d.]+)\/", output)
-    )
-    loss_match = re.search(r"([\d.]+)%\s*(?:packet\s*)?loss", output, re.IGNORECASE)
-    if not avg_match and not loss_match:
-        return {"loss": 100.0, "host": host, "count": count}
-    data: dict[str, Any] = {"host": host, "count": count}
-    if avg_match:
-        data["avg"] = float(avg_match.group(1))
-    if loss_match:
-        data["loss"] = float(loss_match.group(1))
-    return data
-
-
 def _core_ping_privileged() -> bool:
     """Return whether raw ICMP sockets are available (root on POSIX)."""
     geteuid = getattr(os, "geteuid", None)
@@ -488,46 +453,42 @@ class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         if not self._host:
             return None
         host = self._host
-        if async_ping is not None:
-            try:
-                data = await _async_core_ping(host, self.ping_count)
-            except Exception as err:  # noqa: BLE001 - ping errors: unavailable
-                _LOGGER.warning(
-                    "Ping failed for Eero device %s at %s: %s",
-                    self.resource_id,
-                    host,
-                    err,
-                )
-                return None
-            _LOGGER.debug(
-                "Ping %s: reachable=%s loss=%s",
+        try:
+            data = await _async_core_ping(host, self.ping_count)
+        except Exception as err:  # noqa: BLE001 - ping errors: unavailable
+            _LOGGER.warning(
+                "Ping failed for Eero device %s at %s: %s",
+                self.resource_id,
                 host,
-                data.is_alive,
-                data.packet_loss * 100,
+                err,
             )
-            if not data.is_alive:
-                # No replies is still a measurement: 100% loss (mirrors core ping).
-                return {
-                    "loss": data.packet_loss * 100,
-                    "host": host,
-                    "count": self.ping_count,
-                    "packets_sent": data.packets_sent,
-                    "packets_received": data.packets_received,
-                }
+            return None
+        _LOGGER.debug(
+            "Ping %s: reachable=%s loss=%s",
+            host,
+            data.is_alive,
+            data.packet_loss * 100,
+        )
+        if not data.is_alive:
+            # No replies is still a measurement: 100% loss (mirrors core ping).
             return {
-                "min": data.min_rtt,
-                "max": data.max_rtt,
-                "avg": data.avg_rtt,
-                "jitter": data.jitter,
                 "loss": data.packet_loss * 100,
                 "host": host,
                 "count": self.ping_count,
                 "packets_sent": data.packets_sent,
                 "packets_received": data.packets_received,
             }
-        return await self.hass.async_add_executor_job(
-            _system_ping, host, self.ping_count
-        )
+        return {
+            "min": data.min_rtt,
+            "max": data.max_rtt,
+            "avg": data.avg_rtt,
+            "jitter": data.jitter,
+            "loss": data.packet_loss * 100,
+            "host": host,
+            "count": self.ping_count,
+            "packets_sent": data.packets_sent,
+            "packets_received": data.packets_received,
+        }
 
 
 def _ping_coordinator_registry(
