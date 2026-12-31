@@ -61,6 +61,14 @@ SPEED_UNIT_MAP = {
 }
 
 
+def data_usage_total(resource: Any, key: str) -> int | None:
+    """Return the sum of download and upload usage, if the resource reported any."""
+    download, upload = getattr(resource, key)
+    if download is None or upload is None:
+        return None
+    return download + upload
+
+
 @dataclass(frozen=True)
 class EeroSensorEntityDescription(EeroEntityDescription, SensorEntityDescription):
     """Class to describe an Eero sensor entity."""
@@ -154,9 +162,7 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Data Usage Day",
         device_class=SensorDeviceClass.DATA_SIZE,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: (
-            getattr(resource, key)[0] + getattr(resource, key)[1]
-        ),
+        native_value=data_usage_total,
         native_unit_of_measurement=UnitOfInformation.BYTES,
         activity_type=True,
     ),
@@ -165,9 +171,7 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Data Usage Week",
         device_class=SensorDeviceClass.DATA_SIZE,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: (
-            getattr(resource, key)[0] + getattr(resource, key)[1]
-        ),
+        native_value=data_usage_total,
         native_unit_of_measurement=UnitOfInformation.BYTES,
         activity_type=True,
     ),
@@ -176,9 +180,7 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
         name="Data Usage Month",
         device_class=SensorDeviceClass.DATA_SIZE,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        native_value=lambda resource, key: (
-            getattr(resource, key)[0] + getattr(resource, key)[1]
-        ),
+        native_value=data_usage_total,
         native_unit_of_measurement=UnitOfInformation.BYTES,
         activity_type=True,
     ),
