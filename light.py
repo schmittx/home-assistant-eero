@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util.color import brightness_to_value
 
-from .api.eero import EeroDevice
+from .api.resources.eero import EeroDevice
 from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,

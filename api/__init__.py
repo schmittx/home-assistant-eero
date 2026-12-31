@@ -15,7 +15,6 @@ import requests
 
 from homeassistant.util import dt as dt_util
 
-from .account import EeroAccount
 from .amazon import generate_amazon_oauth_url, login_amazon_exchange
 from .const import (
     ACTIVITY_MAP,
@@ -28,6 +27,7 @@ from .const import (
     Period,
 )
 from .exception import EeroException
+from .resources.account import EeroAccount
 from .util import backup_access_point_ok, premium_ok
 
 _LOGGER = logging.getLogger(__name__)

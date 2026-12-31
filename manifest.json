@@ -11,6 +11,6 @@
   "issue_tracker": "https://github.com/schmittx/home-assistant-eero/issues",
   "loggers": [],
   "quality_scale": "gold",
-  "requirements": ["pypng==0.0.20", "PyQRCode==1.2.1", "python-dateutil>=2.8.2"],
+  "requirements": ["pypng==0.0.20", "PyQRCode>=1.2.1", "python-dateutil>=2.8.2"],
   "version": "1.10.0"
 }

@@ -22,11 +22,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .api.backup_network import EeroBackupNetwork
 from .api.const import DeviceCategory, State
-from .api.eero import EeroDevice
-from .api.network import EeroNetwork
-from .api.profile import EeroProfile
+from .api.resources.backup_network import EeroBackupNetwork
+from .api.resources.eero import EeroDevice
+from .api.resources.network import EeroNetwork
+from .api.resources.profile import EeroProfile
 from .const import (
     CONF_ACTIVITY,
     CONF_ACTIVITY_CLIENTS,

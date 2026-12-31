@@ -1,6 +1,6 @@
 """Eero API."""
 
-from .const import URL_ACCOUNT
+from ..const import URL_ACCOUNT
 
 
 class EeroResource:

@@ -3,14 +3,14 @@
 from http import HTTPMethod
 from typing import Any
 
+from ..const import MODEL_BEACON, PREFERRED_UPDATE_HOUR_MAP, DeviceCategory, State
+from ..util import generate_qr_code, premium_ok
+from . import EeroResource
 from .backup_network import EeroBackupNetwork
 from .client import EeroClient
-from .const import MODEL_BEACON, PREFERRED_UPDATE_HOUR_MAP, DeviceCategory, State
 from .eero import EeroDevice, EeroDeviceBeacon
 from .firmware import EeroFirmware
 from .profile import EeroProfile
-from .resource import EeroResource
-from .util import generate_qr_code, premium_ok
 
 
 class EeroNetwork(EeroResource):

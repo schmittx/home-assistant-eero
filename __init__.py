@@ -17,8 +17,8 @@ from homeassistant.helpers import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EeroAPI, EeroException, EeroUpdateConfig
-from .api.account import EeroAccount
 from .api.const import SUPPORTED_APPS
+from .api.resources.account import EeroAccount
 from .config_flow import EeroConfigFlow
 from .const import (
     ACTIVITIES_PREMIUM,

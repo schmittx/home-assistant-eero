@@ -3,9 +3,9 @@
 from datetime import time
 from http import HTTPMethod
 
-from .const import State
+from ..const import State
+from . import EeroResource
 from .firmware import EeroFirmware
-from .resource import EeroResource
 
 
 class EeroDevice(EeroResource):

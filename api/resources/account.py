@@ -1,7 +1,7 @@
 """Eero API."""
 
+from . import EeroResource
 from .network import EeroNetwork
-from .resource import EeroResource
 
 
 class EeroAccount(EeroResource):
