@@ -1,6 +1,6 @@
 """Eero API."""
 
-from functools import cached_property
+from propcache.api import cached_property
 
 from . import EeroResource
 from .network import EeroNetwork
