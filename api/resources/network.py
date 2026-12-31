@@ -493,17 +493,18 @@ class EeroNetwork(EeroResource):
     @property
     def guest_network_qr_code(self) -> bytes | None:
         """Guest network QR code."""
-        if all(
-            [
-                not self.guest_network_enabled,
-                self.api.show_eero_logo.get(self.id),
-            ]
-        ):
+        if (credentials := self.guest_network_qr_code_credentials) is None:
             return self.api.default_qr_code
-        return generate_qr_code(
-            ssid=self.guest_network_name,
-            password=self.guest_network_password,
-        )
+        return generate_qr_code(*credentials)
+
+    @property
+    def guest_network_qr_code_credentials(
+        self,
+    ) -> tuple[str | None, str | None] | None:
+        """Guest network QR code SSID and password, or None if the logo is shown."""
+        if not self.guest_network_enabled and self.api.show_eero_logo.get(self.id):
+            return None
+        return (self.guest_network_name, self.guest_network_password)
 
     @property
     def health_eero_network_status(self) -> str | None:
@@ -686,10 +687,12 @@ class EeroNetwork(EeroResource):
     @property
     def qr_code(self) -> bytes | None:
         """QR code."""
-        return generate_qr_code(
-            ssid=self.ssid,
-            password=self.password,
-        )
+        return generate_qr_code(*self.qr_code_credentials)
+
+    @property
+    def qr_code_credentials(self) -> tuple[str | None, str | None]:
+        """QR code SSID and password."""
+        return (self.ssid, self.password)
 
     def reboot(self) -> None:
         """Reboot."""

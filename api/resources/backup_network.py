@@ -71,17 +71,16 @@ class EeroBackupNetwork(EeroResource):
     @property
     def qr_code(self) -> bytes | None:
         """QR code."""
-        if all(
-            [
-                not self.auto_join_enabled,
-                self.api.show_eero_logo.get(self.network.id),
-            ]
-        ):
+        if (credentials := self.qr_code_credentials) is None:
             return self.api.default_qr_code
-        return generate_qr_code(
-            ssid=self.ssid,
-            password=self.password,
-        )
+        return generate_qr_code(*credentials)
+
+    @property
+    def qr_code_credentials(self) -> tuple[str | None, str | None] | None:
+        """QR code SSID and password, or None if the logo is shown."""
+        if not self.auto_join_enabled and self.api.show_eero_logo.get(self.network.id):
+            return None
+        return (self.ssid, self.password)
 
     @property
     def ssid(self) -> str | None:

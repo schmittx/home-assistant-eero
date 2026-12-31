@@ -2,13 +2,12 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.image import ImageEntity, ImageEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -23,11 +22,15 @@ from .const import (
 )
 from .entity import EeroEntity, EeroEntityDescription
 
+# SSID and password, or None if the eero logo is shown instead
+type QRCodeCredentials = tuple[str | None, str | None] | None
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, kw_only=True)
 class EeroImageEntityDescription(EeroEntityDescription, ImageEntityDescription):
     """Class to describe an Eero image entity."""
 
+    credentials_fn: Callable[[Any], QRCodeCredentials]
     entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
     ssid: str | None = None
     password: str | None = None
@@ -38,10 +41,12 @@ IMAGE_DESCRIPTIONS: list[EeroImageEntityDescription] = [
     EeroImageEntityDescription(
         key="guest_network_qr_code",
         name="Guest Network QR Code",
+        credentials_fn=lambda network: network.guest_network_qr_code_credentials,
     ),
     EeroImageEntityDescription(
         key="qr_code",
         name="QR Code",
+        credentials_fn=lambda resource: resource.qr_code_credentials,
     ),
 ]
 
@@ -69,7 +74,8 @@ async def async_setup_entry(
                     hass=hass,
                 )
                 for description in IMAGE_DESCRIPTIONS
-                if hasattr(network, description.key)
+                # Checking the instance would generate the image
+                if hasattr(type(network), description.key)
             )
 
             for backup_network in network.backup_networks:
@@ -88,7 +94,7 @@ async def async_setup_entry(
                             hass=hass,
                         )
                         for description in IMAGE_DESCRIPTIONS
-                        if hasattr(backup_network, description.key)
+                        if hasattr(type(backup_network), description.key)
                     )
 
     async_add_entities(entities)
@@ -120,24 +126,42 @@ class EeroImageEntity(EeroEntity, ImageEntity):
             miscellaneous,
         )
         ImageEntity.__init__(self, hass)
-        self._current_image: bytes | None = None
+        self._credentials: QRCodeCredentials = None
+        self._image: tuple[QRCodeCredentials, bytes | None] | None = None
 
-    @property
-    def image_last_updated(self) -> datetime | None:
-        """The time when the image was last updated."""
-        if self._current_image != getattr(self.resource, self.entity_description.key):
+    @callback
+    def _update_image_last_updated(self) -> None:
+        """Update the timestamp if the content of the QR code changed."""
+        if (resource := self.resource) is None:
+            return
+        credentials = self.entity_description.credentials_fn(resource)
+        if self._attr_image_last_updated is None or credentials != self._credentials:
+            self._credentials = credentials
             self._attr_image_last_updated = dt_util.utcnow()
-        return self._attr_image_last_updated
 
+    @override
     async def async_added_to_hass(self) -> None:
-        """Fetch and set initial data and state."""
+        """Set the initial timestamp."""
         await super().async_added_to_hass()
-        if self.resource:
-            await self.resource.api.generate_default_qr_code()
-            self._current_image = getattr(self.resource, self.entity_description.key)
-            self._attr_image_last_updated = dt_util.utcnow()
+        self._update_image_last_updated()
 
+    @callback
+    @override
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator."""
+        self._update_image_last_updated()
+        super()._handle_coordinator_update()
+
+    @override
     def image(self) -> bytes | None:
-        """Return bytes of image."""
-        self._current_image = getattr(self.resource, self.entity_description.key)
-        return self._current_image
+        """Return bytes of image.
+
+        Generating the PNG is slow, so it is kept until the credentials change.
+        """
+        if (resource := self.resource) is None:
+            return None
+        credentials = self.entity_description.credentials_fn(resource)
+        if (image := self._image) is None or image[0] != credentials:
+            image = (credentials, getattr(resource, self.entity_description.key))
+            self._image = image
+        return image[1]

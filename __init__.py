@@ -406,6 +406,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         },
         user_token=data[CONF_USER_TOKEN],
     )
+    await api.generate_default_qr_code()
 
     conf_update = {}
     for network_id, resources in conf_resources.items():
