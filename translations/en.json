@@ -83,7 +83,9 @@
                 "data": {
                     "save_responses": "Save server responses to custom_components/eero/api/responses",
                     "scan_interval": "Polling interval",
-                    "timeout": "Polling timeout"
+                    "timeout": "Polling timeout",
+                    "ping_interval": "Ping interval (ping sensors only)",
+                    "ping_count": "Ping count (ping sensors only)"
                 },
                 "title": "Advanced options"
             }
@@ -138,7 +140,9 @@
                 "data": {
                     "save_responses": "Save server responses to custom_components/eero/api/responses",
                     "scan_interval": "Polling interval",
-                    "timeout": "Polling timeout"
+                    "timeout": "Polling timeout",
+                    "ping_interval": "Ping interval (ping sensors only)",
+                    "ping_count": "Ping count (ping sensors only)"
                 },
                 "title": "Advanced options"
             }

@@ -40,6 +40,8 @@ from .const import (
     CONF_LOGIN,
     CONF_MISCELLANEOUS,
     CONF_NETWORKS,
+    CONF_PING_COUNT,
+    CONF_PING_INTERVAL,
     CONF_PREFIX_NETWORK_NAME,
     CONF_PROFILES,
     CONF_RESOURCES,
@@ -62,6 +64,8 @@ from .const import (
     DOMAIN,
     VALUES_CLIENTS_FILTER,
     ConsiderHome,
+    PingCount,
+    PingInterval,
     ScanInterval,
     Timeout,
 )
@@ -588,6 +592,8 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self.user_input[CONF_SAVE_RESPONSES] = user_input[CONF_SAVE_RESPONSES]
                 self.user_input[CONF_SCAN_INTERVAL] = conf_scan_interval
                 self.user_input[CONF_TIMEOUT] = conf_timeout
+                self.user_input[CONF_PING_INTERVAL] = user_input[CONF_PING_INTERVAL]
+                self.user_input[CONF_PING_COUNT] = user_input[CONF_PING_COUNT]
                 return self.async_create_entry(
                     title=self.config_title, data=self.user_input
                 )
@@ -617,6 +623,25 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             max=Timeout.MAX,
                             step=Timeout.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
+                        )
+                    ),
+                    probatio.Optional(
+                        CONF_PING_INTERVAL, default=PingInterval.DEFAULT
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=PingInterval.MIN,
+                            max=PingInterval.MAX,
+                            step=PingInterval.STEP,
+                            unit_of_measurement=UnitOfTime.SECONDS,
+                        )
+                    ),
+                    probatio.Optional(
+                        CONF_PING_COUNT, default=PingCount.DEFAULT
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=PingCount.MIN,
+                            max=PingCount.MAX,
+                            step=PingCount.STEP,
                         )
                     ),
                 }
@@ -1082,6 +1107,8 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                 self.user_input[CONF_SAVE_RESPONSES] = user_input[CONF_SAVE_RESPONSES]
                 self.user_input[CONF_SCAN_INTERVAL] = conf_scan_interval
                 self.user_input[CONF_TIMEOUT] = conf_timeout
+                self.user_input[CONF_PING_INTERVAL] = user_input[CONF_PING_INTERVAL]
+                self.user_input[CONF_PING_COUNT] = user_input[CONF_PING_COUNT]
                 return self.async_create_entry(title="", data=self.user_input)
 
         conf_save_responses = self.options.get(
@@ -1094,6 +1121,12 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
         )
         conf_timeout = self.options.get(
             CONF_TIMEOUT, self.data.get(CONF_TIMEOUT, Timeout.DEFAULT)
+        )
+        conf_ping_interval = self.options.get(
+            CONF_PING_INTERVAL, self.data.get(CONF_PING_INTERVAL, PingInterval.DEFAULT)
+        )
+        conf_ping_count = self.options.get(
+            CONF_PING_COUNT, self.data.get(CONF_PING_COUNT, PingCount.DEFAULT)
         )
 
         return self.async_show_form(
@@ -1121,6 +1154,25 @@ class EeroOptionsFlowHandler(config_entries.OptionsFlow):
                             max=Timeout.MAX,
                             step=Timeout.STEP,
                             unit_of_measurement=UnitOfTime.SECONDS,
+                        )
+                    ),
+                    probatio.Optional(
+                        CONF_PING_INTERVAL, default=conf_ping_interval
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=PingInterval.MIN,
+                            max=PingInterval.MAX,
+                            step=PingInterval.STEP,
+                            unit_of_measurement=UnitOfTime.SECONDS,
+                        )
+                    ),
+                    probatio.Optional(
+                        CONF_PING_COUNT, default=conf_ping_count
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=PingCount.MIN,
+                            max=PingCount.MAX,
+                            step=PingCount.STEP,
                         )
                     ),
                 }

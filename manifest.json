@@ -4,7 +4,7 @@
   "after_dependencies": [],
   "codeowners": ["@schmittx"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["ping"],
   "documentation": "https://github.com/schmittx/home-assistant-eero",
   "integration_type": "hub",
   "iot_class": "cloud_polling",

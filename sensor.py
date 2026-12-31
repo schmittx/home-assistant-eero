@@ -2,7 +2,10 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+import inspect
+import logging
+import os
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -13,14 +16,30 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfDataRate,
     UnitOfInformation,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+# Reuse the core ping integration's icmplib-based implementation. The
+# manifest declares `ping` as a dependency, so this must always be available.
+from homeassistant.components.ping.helpers import ICMP_TIMEOUT, async_ping
+
+try:
+    _CORE_PING_ACCEPTS_PRIVILEGED = (
+        "privileged" in inspect.signature(async_ping).parameters
+    )
+except (TypeError, ValueError):  # pragma: no cover - signature introspection failed
+    _CORE_PING_ACCEPTS_PRIVILEGED = False
+
+_LOGGER = logging.getLogger(__name__)
 
 from .api.const import DeviceCategory, State
 from .api.resources.backup_network import EeroBackupNetwork
@@ -37,10 +56,15 @@ from .const import (
     CONF_EEROS,
     CONF_MISCELLANEOUS,
     CONF_NETWORKS,
+    CONF_PING_COUNT,
+    CONF_PING_INTERVAL,
     CONF_PROFILES,
     CONF_RESOURCES,
     DATA_COORDINATOR,
+    DATA_PING_COORDINATORS,
     DOMAIN as EERO_DOMAIN,
+    PingCount,
+    PingInterval,
 )
 from .entity import EeroEntity, EeroEntityDescription
 from .util import (
@@ -323,6 +347,211 @@ SENSOR_DESCRIPTIONS: list[EeroSensorEntityDescription] = [
 ]
 
 
+@dataclass(frozen=True)
+class EeroPingSensorEntityDescription(EeroEntityDescription, SensorEntityDescription):
+    """Class to describe an Eero ping sensor entity."""
+
+    data_key: str = ""
+    entity_registry_enabled_default: bool = False
+    entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
+
+
+PING_DESCRIPTIONS: list[EeroPingSensorEntityDescription] = [
+    EeroPingSensorEntityDescription(
+        key="ping_round_trip_time_avg",
+        name="Average round trip time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+        state_class=SensorStateClass.MEASUREMENT,
+        data_key="avg",
+    ),
+    EeroPingSensorEntityDescription(
+        key="ping_loss",
+        name="Packet loss",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        data_key="loss",
+    ),
+]
+
+
+def _core_ping_privileged() -> bool:
+    """Return whether raw ICMP sockets are available (root on POSIX)."""
+    geteuid = getattr(os, "geteuid", None)
+    return bool(geteuid and geteuid() == 0)
+
+
+async def _async_core_ping(host: str, count: int) -> Any:
+    """Call the core ping helper, passing ``privileged`` when it accepts it."""
+    kwargs: dict[str, Any] = {"count": count, "timeout": ICMP_TIMEOUT}
+    if _CORE_PING_ACCEPTS_PRIVILEGED:
+        kwargs["privileged"] = _core_ping_privileged()
+    return await async_ping(host, **kwargs)
+
+
+class EeroPingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
+    """Shared ping polling for one Eero device.
+
+    Reads the device's most recent IP address from the Eero coordinator on
+    every poll, so a changed address is picked up automatically. The last
+    known address is cached and kept pinging even when the eero cloud API
+    stops refreshing (e.g. expired credentials), so pinging only needs the
+    last known IP. Returns None (no ping attempted) only when no address
+    has ever been seen.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: ConfigEntry,
+        eero_coordinator: Any,
+        network_id: str,
+        resource_id: str,
+        ping_interval: int,
+        ping_count: int,
+    ) -> None:
+        """Initialize the ping coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=f"Eero ping ({resource_id})",
+            update_interval=timedelta(seconds=int(ping_interval)),
+        )
+        self.eero_coordinator = eero_coordinator
+        self.network_id = network_id
+        self.resource_id = resource_id
+        # NumberSelector values are stored as floats (e.g. 3.0); async_ping
+        # requires an int count.
+        self.ping_count = int(ping_count)
+        self._host: str | None = None
+        # Seed the last-known address from the current (possibly stale)
+        # eero data so the first refresh can ping without a fresh API poll.
+        if (device := self._resolve_device()) and device.ip_address:
+            self._host = device.ip_address
+
+    @property
+    def host(self) -> str | None:
+        """Return the IP address last pinged."""
+        return self._host
+
+    def _resolve_device(self) -> EeroDevice | None:
+        if not self.eero_coordinator.data:
+            return None
+        for network in self.eero_coordinator.data.networks:
+            if network.id == self.network_id:
+                for eero in network.eeros:
+                    if eero.id == self.resource_id:
+                        return eero
+        return None
+
+    async def _async_update_data(self) -> dict[str, Any] | None:
+        # Prefer the freshest address, but fall back to the last known one
+        # when the eero API data is missing or stale.
+        if (device := self._resolve_device()) and device.ip_address:
+            self._host = device.ip_address
+        if not self._host:
+            return None
+        host = self._host
+        try:
+            data = await _async_core_ping(host, self.ping_count)
+        except Exception as err:  # noqa: BLE001 - ping errors: unavailable
+            _LOGGER.warning(
+                "Ping failed for Eero device %s at %s: %s",
+                self.resource_id,
+                host,
+                err,
+            )
+            return None
+        _LOGGER.debug(
+            "Ping %s: reachable=%s loss=%s",
+            host,
+            data.is_alive,
+            data.packet_loss * 100,
+        )
+        if not data.is_alive:
+            # No replies is still a measurement: 100% loss (mirrors core ping).
+            return {
+                "loss": data.packet_loss * 100,
+                "host": host,
+                "count": self.ping_count,
+                "packets_sent": data.packets_sent,
+                "packets_received": data.packets_received,
+            }
+        return {
+            "min": data.min_rtt,
+            "max": data.max_rtt,
+            "avg": data.avg_rtt,
+            "jitter": data.jitter,
+            "loss": data.packet_loss * 100,
+            "host": host,
+            "count": self.ping_count,
+            "packets_sent": data.packets_sent,
+            "packets_received": data.packets_received,
+        }
+
+
+def _ping_coordinator_registry(
+    hass: HomeAssistant, entry_id: str
+) -> dict[tuple[str, str], list[Any]]:
+    entry_data = hass.data.setdefault(EERO_DOMAIN, {}).setdefault(entry_id, {})
+    return entry_data.setdefault(DATA_PING_COORDINATORS, {})
+
+
+async def _acquire_ping_coordinator(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    eero_coordinator: Any,
+    network_id: str,
+    resource_id: str,
+    ping_interval: int,
+    ping_count: int,
+) -> EeroPingCoordinator:
+    """Return the shared ping coordinator, starting it on first use."""
+    registry = _ping_coordinator_registry(hass, config_entry.entry_id)
+    key = (network_id, resource_id)
+    if key in registry:
+        registry[key][1] += 1
+        return registry[key][0]
+    coordinator = EeroPingCoordinator(
+        hass,
+        config_entry,
+        eero_coordinator,
+        network_id,
+        resource_id,
+        ping_interval,
+        ping_count,
+    )
+    registry[key] = [coordinator, 1]
+    _LOGGER.info(
+        "Starting ping for Eero device %s (host: %s, every %s seconds, count %s)",
+        resource_id,
+        coordinator.host,
+        ping_interval,
+        ping_count,
+    )
+    # Plain refresh: a failed first ping must not abort adding the entity.
+    await coordinator.async_refresh()
+    return coordinator
+
+
+def _release_ping_coordinator(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    network_id: str,
+    resource_id: str,
+) -> None:
+    """Stop the shared ping coordinator when its last enabled sensor goes away."""
+    registry = _ping_coordinator_registry(hass, config_entry.entry_id)
+    key = (network_id, resource_id)
+    if key not in registry:
+        return
+    registry[key][1] -= 1
+    if registry[key][1] <= 0:
+        coordinator = registry.pop(key)[0]
+        coordinator.async_stop()
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -331,7 +560,21 @@ async def async_setup_entry(
     """Set up an Eero sensor entity based on a config entry."""
     entry = hass.data[EERO_DOMAIN][config_entry.entry_id]
     coordinator = entry[DATA_COORDINATOR]
+    # NumberSelector stores these as floats (e.g. 30.0 / 3.0); normalize
+    # to ints before they reach timedelta / async_ping.
+    ping_interval = int(
+        config_entry.options.get(
+            CONF_PING_INTERVAL,
+            config_entry.data.get(CONF_PING_INTERVAL, PingInterval.DEFAULT),
+        )
+    )
+    ping_count = int(
+        config_entry.options.get(
+            CONF_PING_COUNT, config_entry.data.get(CONF_PING_COUNT, PingCount.DEFAULT)
+        )
+    )
     entities: list[EeroSensorEntity] = []
+    ping_entities: list[EeroPingSensorEntity] = []
 
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
@@ -381,6 +624,19 @@ async def async_setup_entry(
 
             for eero in network.eeros:
                 if eero.id in entry[CONF_RESOURCES][network.id][CONF_EEROS]:
+                    ping_entities.extend(
+                        EeroPingSensorEntity(
+                            coordinator=coordinator,
+                            config_entry=config_entry,
+                            network_id=network.id,
+                            resource_id=eero.id,
+                            description=description,
+                            miscellaneous=entry[CONF_MISCELLANEOUS][network.id],
+                            ping_interval=ping_interval,
+                            ping_count=ping_count,
+                        )
+                        for description in PING_DESCRIPTIONS
+                    )
                     entities.extend(
                         EeroSensorEntity(
                             coordinator=coordinator,
@@ -464,6 +720,7 @@ async def async_setup_entry(
                     )
 
     async_add_entities(entities)
+    async_add_entities(ping_entities)
 
 
 class EeroSensorEntity(EeroEntity, SensorEntity):
@@ -522,4 +779,90 @@ class EeroSensorEntity(EeroEntity, SensorEntity):
                 failure_reason = self.resource.failure_reason
                 if failure_reason and isinstance(failure_reason, str):
                     attrs["failure_reason"] = failure_reason.lower()
+        return attrs
+
+
+class EeroPingSensorEntity(EeroEntity, SensorEntity):
+    """Representation of an Eero ping sensor entity (disabled by default)."""
+
+    entity_description: EeroPingSensorEntityDescription
+    _attr_should_poll = False
+
+    def __init__(
+        self,
+        coordinator: Any,
+        config_entry: ConfigEntry,
+        network_id: str,
+        resource_id: str | None,
+        description: EeroPingSensorEntityDescription,
+        miscellaneous: dict[str, Any],
+        ping_interval: int,
+        ping_count: int,
+    ) -> None:
+        """Initialize the ping sensor."""
+        super().__init__(
+            coordinator, config_entry, network_id, resource_id, description, miscellaneous
+        )
+        self.config_entry = config_entry
+        self.ping_interval = ping_interval
+        self.ping_count = ping_count
+        self._ping_coordinator: EeroPingCoordinator | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Start shared ping polling only when this sensor is enabled."""
+        await super().async_added_to_hass()
+        if not self.enabled or self.resource_id is None:
+            _LOGGER.debug(
+                "Ping sensor %s not starting ping polling (enabled: %s)",
+                self.entity_description.key,
+                self.enabled,
+            )
+            return
+        self._ping_coordinator = await _acquire_ping_coordinator(
+            self.hass,
+            self.config_entry,
+            self.coordinator,
+            self.network_id,
+            self.resource_id,
+            self.ping_interval,
+            self.ping_count,
+        )
+        self.async_on_remove(
+            self._ping_coordinator.async_add_listener(self.async_write_ha_state)
+        )
+        self.async_write_ha_state()
+
+    def async_will_remove_from_hass(self) -> None:
+        """Stop shared ping polling when its last enabled sensor is removed."""
+        if self._ping_coordinator is not None and self.resource_id is not None:
+            _release_ping_coordinator(
+                self.hass, self.config_entry, self.network_id, self.resource_id
+            )
+            self._ping_coordinator = None
+        super().async_will_remove_from_hass()
+
+    @property
+    def available(self) -> bool:
+        """Return True if the ping coordinator has a value for this metric."""
+        if self._ping_coordinator is None or not self._ping_coordinator.data:
+            return False
+        return self.entity_description.data_key in self._ping_coordinator.data
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the value reported by the sensor."""
+        if not self._ping_coordinator or not self._ping_coordinator.data:
+            return None
+        return self._ping_coordinator.data.get(self.entity_description.data_key)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return ping-specific state attributes."""
+        if not self._ping_coordinator or not self._ping_coordinator.data:
+            return None
+        data = self._ping_coordinator.data
+        attrs: dict[str, Any] = {}
+        for key in ("host", "count", "packets_sent", "packets_received", "min", "max", "jitter"):
+            if key in data:
+                attrs[key] = data[key]
         return attrs

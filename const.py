@@ -35,6 +35,24 @@ class ScanInterval(IntEnum):
     STEP = 30
 
 
+class PingCount(IntEnum):
+    """Ping count."""
+
+    DEFAULT = 3
+    MAX = 10
+    MIN = 1
+    STEP = 1
+
+
+class PingInterval(IntEnum):
+    """Ping interval."""
+
+    DEFAULT = 30
+    MAX = 300
+    MIN = 10
+    STEP = 5
+
+
 class Timeout(IntEnum):
     """Timeout."""
 
@@ -95,6 +113,8 @@ CONF_FILTER_INCLUDE = "include"
 CONF_LOGIN = "login"
 CONF_NAME = "name"
 CONF_NETWORKS = "networks"
+CONF_PING_COUNT = "ping_count"
+CONF_PING_INTERVAL = "ping_interval"
 CONF_PROFILES = "profiles"
 CONF_USER_TOKEN = "user_token"
 CONF_WIRED_CLIENTS = "wired_clients"
@@ -103,6 +123,7 @@ CONF_WIRELESS_CLIENTS = "wireless_clients"
 CONF_WIRELESS_CLIENTS_FILTER = "wireless_clients_filter"
 
 DATA_API = "api"
+DATA_PING_COORDINATORS = "ping_coordinators"
 DATA_COORDINATOR = "coordinator"
 DATA_UPDATE_LISTENER = "update_listener"
 
