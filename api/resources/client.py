@@ -18,10 +18,10 @@ class EeroClient(EeroResource):
         """Adblock day."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("adblock_day", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
@@ -30,10 +30,10 @@ class EeroClient(EeroResource):
         """Adblock month."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("adblock_month", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
@@ -42,10 +42,10 @@ class EeroClient(EeroResource):
         """Adblock week."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("adblock_week", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
@@ -54,10 +54,10 @@ class EeroClient(EeroResource):
         """Blocked day."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("blocked_day", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
@@ -66,10 +66,10 @@ class EeroClient(EeroResource):
         """Blocked month."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("blocked_month", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
@@ -78,10 +78,10 @@ class EeroClient(EeroResource):
         """Blocked week."""
         for device in (
             self.network.data.get("activity", {})
-            .get("network", {})
+            .get("devices", {})
             .get("blocked_week", [])
         ):
-            if device["insights_url"] == self.url_insights:
+            if device.get("insights_url") == self.url_insights:
                 return device["sum"]
         return None
 
