@@ -1,6 +1,6 @@
 """The Eero integration."""
 
-from .api.client import EeroClient
+from .api.resources.client import EeroClient
 from .const import (
     CONF_FILTER_EXCLUDE,
     CONF_FILTER_INCLUDE,

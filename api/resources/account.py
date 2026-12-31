@@ -2,8 +2,8 @@
 
 from functools import cached_property
 
+from . import EeroResource
 from .network import EeroNetwork
-from .resource import EeroResource
 
 
 class EeroAccount(EeroResource):

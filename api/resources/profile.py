@@ -3,8 +3,8 @@
 from datetime import datetime
 from http import HTTPMethod
 
+from . import EeroResource
 from .client import EeroClient
-from .resource import EeroResource
 
 
 class EeroProfile(EeroResource):

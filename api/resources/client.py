@@ -4,8 +4,8 @@ from datetime import datetime
 from http import HTTPMethod
 import logging
 
-from .const import DEVICE_CATEGORY_TYPE_MAP, DeviceType
-from .resource import EeroResource
+from ..const import DEVICE_CATEGORY_TYPE_MAP, DeviceType
+from . import EeroResource
 
 _LOGGER = logging.getLogger(__name__)
 

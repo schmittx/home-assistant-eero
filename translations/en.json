@@ -11,8 +11,8 @@
         },
         "step": {
             "user": {
-                "title": "Sign in to eero",
-                "description": "Choose how your eero account is authenticated.",
+                "title": "Sign in to Eero",
+                "description": "Choose how your Eero account is authenticated.",
                 "menu_options": {
                     "login_amazon": "Amazon account (OAuth2)",
                     "login_otp": "Email or phone (OTP code)"
@@ -29,8 +29,8 @@
                 "data": {
                     "amazon_callback": "Redirect URL or Authorization Code"
                 },
-                "description": "1. Open this link in your browser: [Open Amazon Sign-In]({login_url})\n\n2. Sign in with your Amazon account until it redirects to a page on amazon.com (even if it looks blank).\n\n3. Copy the full address bar URL (`https://www.amazon.com/ap/maplanding?...`) and paste it below.",
-                "title": "Sign in to eero with Amazon"
+                "description": "1. Open this link in your browser: [Open Amazon Sign-In]({login_url})\n\n2. Sign in with your Amazon account until it redirects to a page on amazon.com (even if it looks blank).\n\n3. Copy the full address bar URL (`{callback_url}`) and paste it below.",
+                "title": "Sign in to Eero with Amazon"
             },
             "verify": {
                 "data": {

@@ -2,8 +2,8 @@
 
 from http import HTTPMethod
 
-from .resource import EeroResource
-from .util import generate_qr_code
+from ..util import generate_qr_code
+from . import EeroResource
 
 
 class EeroBackupNetwork(EeroResource):

@@ -184,7 +184,10 @@ class EeroConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
-            description_placeholders={"login_url": self._amazon_login_url},
+            description_placeholders={
+                "callback_url": "https://www.amazon.com/ap/maplanding?...",
+                "login_url": self._amazon_login_url,
+            },
             errors=errors,
         )
 

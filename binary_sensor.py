@@ -14,7 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .api.client import EeroClient
+from .api.resources.client import EeroClient
 from .const import (
     ATTR_BAND,
     ATTR_BANDWIDTH_RECEIVE,

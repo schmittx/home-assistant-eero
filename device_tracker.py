@@ -3,25 +3,23 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, final
+from typing import Any, override
 
 from homeassistant.components.device_tracker import (
-    ATTR_HOST_NAME,
-    ATTR_IP,
-    ATTR_MAC,
-    ATTR_SOURCE_TYPE,
+    BaseScannerEntity,
+    ScannerEntity,
+    ScannerEntityDescription,
     SourceType,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_HOME, STATE_NOT_HOME, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from . import EeroDataUpdateCoordinator
-from .api.client import EeroClient
-from .api.profile import EeroProfile
+from .api.resources.client import EeroClient
+from .api.resources.profile import EeroProfile
 from .const import (
     ATTR_BAND,
     ATTR_BANDWIDTH_RECEIVE,
@@ -42,7 +40,9 @@ ATTR_MANUFACTURER = "manufacturer"
 
 
 @dataclass(frozen=True)
-class EeroDeviceTrackerEntityDescription(EeroEntityDescription):
+class EeroDeviceTrackerEntityDescription(
+    EeroEntityDescription, ScannerEntityDescription
+):
     """Class to describe an Eero device tracker entity."""
 
     entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
@@ -65,14 +65,14 @@ async def async_setup_entry(
     """Set up an Eero device tracker entity based on a config entry."""
     entry = hass.data[EERO_DOMAIN][config_entry.entry_id]
     coordinator = entry[DATA_COORDINATOR]
-    entities: list[EeroDeviceTrackerEntity] = []
+    entities: list[EeroClientDeviceTrackerEntity | EeroProfileDeviceTrackerEntity] = []
 
     for network in coordinator.data.networks:
         if network.id in entry[CONF_NETWORKS]:
             for profile in network.profiles:
                 if profile.id in entry[CONF_RESOURCES][network.id][CONF_PROFILES]:
                     entities.extend(
-                        EeroDeviceTrackerEntity(
+                        EeroProfileDeviceTrackerEntity(
                             coordinator=coordinator,
                             config_entry=config_entry,
                             network_id=network.id,
@@ -89,7 +89,7 @@ async def async_setup_entry(
             for client in network.clients:
                 if client_allowed(client, entry[CONF_RESOURCES][network.id]):
                     entities.extend(
-                        EeroDeviceTrackerEntity(
+                        EeroClientDeviceTrackerEntity(
                             coordinator=coordinator,
                             config_entry=config_entry,
                             network_id=network.id,
@@ -106,8 +106,8 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class EeroDeviceTrackerEntity(EeroEntity):
-    """Representation of an Eero device tracker entity."""
+class EeroProfileDeviceTrackerEntity(EeroEntity, BaseScannerEntity):
+    """Representation of an Eero profile device tracker entity."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     entity_description: EeroDeviceTrackerEntityDescription
@@ -136,6 +136,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
         self.last_seen: datetime | None = None
 
     @property
+    @override
     def is_connected(self) -> bool | None:
         """Return true if the device is connected to the network."""
         if self.consider_home and isinstance(self.resource, (EeroClient, EeroProfile)):
@@ -153,11 +154,20 @@ class EeroDeviceTrackerEntity(EeroEntity):
         )
 
     @property
-    def source_type(self) -> SourceType | str:
+    @override
+    def source_type(self) -> SourceType:
         """Return the source type, eg gps or router, of the device."""
         return self.entity_description.source_type
 
+
+class EeroClientDeviceTrackerEntity(EeroProfileDeviceTrackerEntity, ScannerEntity):
+    """Representation of an Eero client device tracker entity."""
+
+    _attr_entity_registry_enabled_default = True
+    entity_description: EeroDeviceTrackerEntityDescription
+
     @property
+    @override
     def ip_address(self) -> str | None:
         """Return the primary ip address of the device."""
         if isinstance(self.resource, EeroClient):
@@ -165,6 +175,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
         return None
 
     @property
+    @override
     def mac_address(self) -> str | None:
         """Return the mac address of the device."""
         if isinstance(self.resource, EeroClient):
@@ -172,6 +183,7 @@ class EeroDeviceTrackerEntity(EeroEntity):
         return None
 
     @property
+    @override
     def hostname(self) -> str | None:
         """Return hostname of the device."""
         if isinstance(self.resource, EeroClient):
@@ -179,33 +191,14 @@ class EeroDeviceTrackerEntity(EeroEntity):
         return None
 
     @property
-    def state(self) -> str:
-        """Return the state of the device."""
-        if self.is_connected:
-            return STATE_HOME
-        return STATE_NOT_HOME
-
-    @final
-    @property
-    def state_attributes(self) -> dict[str, StateType]:
-        """Return the device state attributes."""
-        attr: dict[str, StateType] = {ATTR_SOURCE_TYPE: self.source_type}
-        if ip_address := self.ip_address:
-            attr[ATTR_IP] = ip_address
-        if mac_address := self.mac_address:
-            attr[ATTR_MAC] = mac_address
-        if hostname := self.hostname:
-            attr[ATTR_HOST_NAME] = hostname
-        return attr
-
-    @property
+    @override
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
         """Return entity specific state attributes.
 
         Implemented by platform classes. Convention for attribute names
         is lowercase snake_case.
         """
-        attrs = {}
+        attrs: dict[str, Any] = {}
         if self.network and self.is_connected and isinstance(self.resource, EeroClient):
             attrs["connected_to"] = self.resource.source_location
             attrs["connection_type"] = self.resource.connection_type

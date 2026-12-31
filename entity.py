@@ -12,12 +12,12 @@ from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EeroDataUpdateCoordinator
-from .api.backup_network import EeroBackupNetwork
-from .api.client import EeroClient
-from .api.eero import EeroDevice, EeroDeviceBeacon
-from .api.network import EeroNetwork
-from .api.profile import EeroProfile
-from .api.resource import EeroResource
+from .api.resources import EeroResource
+from .api.resources.backup_network import EeroBackupNetwork
+from .api.resources.client import EeroClient
+from .api.resources.eero import EeroDevice, EeroDeviceBeacon
+from .api.resources.network import EeroNetwork
+from .api.resources.profile import EeroProfile
 from .const import (
     CONF_PREFIX_NETWORK_NAME,
     CONF_SUFFIX_CONNECTION_TYPE,
