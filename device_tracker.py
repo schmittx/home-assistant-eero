@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any, override
 
 from homeassistant.components.device_tracker import (
+    DOMAIN as DEVICE_TRACKER_DOMAIN,
     BaseScannerEntity,
     ScannerEntity,
     ScannerEntityDescription,
@@ -13,7 +14,8 @@ from homeassistant.components.device_tracker import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -103,7 +105,37 @@ async def async_setup_entry(
                         )
                     )
 
+    _async_migrate_mac_unique_ids(hass, entities)
     async_add_entities(entities)
+
+
+@callback
+def _async_migrate_mac_unique_ids(
+    hass: HomeAssistant,
+    entities: list[EeroClientDeviceTrackerEntity | EeroProfileDeviceTrackerEntity],
+) -> None:
+    """Give client trackers registered by 1.11.0 their own unique ID back.
+
+    1.11.0 registered them by MAC address. An entry from before 1.11.0 that
+    still exists is used again as it is, and the newer one is left alone.
+    """
+    entity_registry = er.async_get(hass)
+    for entity in entities:
+        if (
+            not isinstance(entity, EeroClientDeviceTrackerEntity)
+            or not entity.unique_id
+            or not entity.mac_address
+        ):
+            continue
+        entity_id = entity_registry.async_get_entity_id(
+            DEVICE_TRACKER_DOMAIN, EERO_DOMAIN, entity.mac_address
+        )
+        if entity_id and not entity_registry.async_get_entity_id(
+            DEVICE_TRACKER_DOMAIN, EERO_DOMAIN, entity.unique_id
+        ):
+            entity_registry.async_update_entity(
+                entity_id, new_unique_id=entity.unique_id
+            )
 
 
 class EeroProfileDeviceTrackerEntity(EeroEntity, BaseScannerEntity):
@@ -165,6 +197,15 @@ class EeroClientDeviceTrackerEntity(EeroProfileDeviceTrackerEntity, ScannerEntit
 
     _attr_entity_registry_enabled_default = True
     entity_description: EeroDeviceTrackerEntityDescription
+
+    @property
+    @override
+    def unique_id(self) -> str | None:
+        """Return the unique ID set by EeroEntity.
+
+        ScannerEntity returns the MAC address here instead.
+        """
+        return self._attr_unique_id
 
     @property
     @override
