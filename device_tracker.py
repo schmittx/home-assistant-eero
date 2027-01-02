@@ -168,6 +168,15 @@ class EeroClientDeviceTrackerEntity(EeroProfileDeviceTrackerEntity, ScannerEntit
 
     @property
     @override
+    def unique_id(self) -> str | None:
+        """Return the unique ID set by EeroEntity.
+
+        ScannerEntity returns the MAC address here instead.
+        """
+        return self._attr_unique_id
+
+    @property
+    @override
     def ip_address(self) -> str | None:
         """Return the primary ip address of the device."""
         if isinstance(self.resource, EeroClient):
